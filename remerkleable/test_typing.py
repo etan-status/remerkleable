@@ -872,6 +872,10 @@ def test_union():
     with pytest.raises(TypeError, match="only option 0 can be None as type, index 2 cannot be None"):
         bar = Union[None, uint16, None]
 
+    # No bytes after a None selector
+    with pytest.raises(ValueError, match="scope too large, None option has no value"):
+        bar = Union[None, uint16].decode_bytes(bytes.fromhex('00aa'))
+
     data = {'selector': 2, 'value': '0x0123'}
     data_typ = Union[uint32, uint8, uint64]
     quix = data_typ.from_obj(data)
