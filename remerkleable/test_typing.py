@@ -566,6 +566,20 @@ def test_bitlist_access(typ: Type[View]):
     assert bf[len(bf)-1]
 
 
+@pytest.mark.parametrize("typ", [Bitlist[1024], ProgressiveBitlist])
+def test_bitlist_pop(typ: Type[View]):
+    bf = typ(i % 2 == 1 for i in range(600))
+    for i in range(600):
+        bf.pop()
+        assert len(bf) == 600 - 1 - i
+        assert bf.hash_tree_root() == typ.decode_bytes(bf.encode_bytes()).hash_tree_root()
+
+    for i in range(600):
+        bf.append(i % 2 == 1)
+        assert bool(bf[i]) == (i % 2 == 1)
+        assert bf.hash_tree_root() == typ.decode_bytes(bf.encode_bytes()).hash_tree_root()
+
+
 def test_container_inheritance():
     class Foo(Container):
         a: uint64
