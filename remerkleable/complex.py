@@ -126,7 +126,7 @@ class MonoSubtreeView(ColSequence, ComplexView):
 
     @classmethod
     def coerce_view(cls: Type[M], v: Any) -> M:
-        return cls(*v)
+        return cls(list(v))
 
     @classmethod
     def element_cls(cls) -> Type[View]:
