@@ -9,8 +9,8 @@ from remerkleable.complex import Container, Vector, List
 from remerkleable.basic import boolean, bit, uint, byte, uint8, uint16, uint32, uint64, uint128, uint256,\
     OperationNotSupported
 from remerkleable.bitfields import Bitvector, Bitlist
-from remerkleable.byte_arrays import ByteVector, Bytes1, Bytes4, Bytes8, Bytes32, Bytes48, Bytes96
-from remerkleable.core import BasicView, View
+from remerkleable.byte_arrays import ByteList, ByteVector, Bytes1, Bytes4, Bytes8, Bytes32, Bytes48, Bytes96
+from remerkleable.core import BasicView, Path, View
 from remerkleable.progressive import CompatibleUnion, ProgressiveBitlist, ProgressiveContainer, ProgressiveList
 from remerkleable.union import Union
 from remerkleable.tree import get_depth, merkle_hash, LEFT_GINDEX, RIGHT_GINDEX
@@ -434,6 +434,7 @@ def test_paths():
 
     assert (FourField / 'foo').navigate_type() == uint32
     assert (FourField / 'bar').navigate_type() == uint64
+    assert Path.from_raw_path(FourField, []).navigate_type() == FourField
     assert (FourField / 'foo').gindex() == 0b100
     assert (FourField / 'bar').gindex() == 0b101
 
@@ -462,6 +463,14 @@ def test_paths():
     assert (Bitlist[123] / "__len__").navigate_type() == uint256
     with pytest.raises(KeyError):
         (Bitlist[123] / 123).navigate_type()
+
+    assert (ByteVector[4] / 3).navigate_type() == byte
+    with pytest.raises(KeyError):
+        (ByteVector[4] / 4).navigate_type()
+
+    assert (ByteList[4] / 3).navigate_type() == byte
+    with pytest.raises(KeyError):
+        (ByteList[4] / 4).navigate_type()
 
     class Square(ProgressiveContainer(active_fields=[1, 0, 1])):
         side: uint16
