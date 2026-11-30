@@ -103,10 +103,10 @@ def pop_bit(backing: Node, tree_depth: int, i: int) -> Node:
     else:
         set_last = backing.setter(target)
         chunk = backing.getter(target)
-        next_backing = set_last(_new_chunk_with_bit(chunk, (i + 1) & 0xff, boolean(False)))
+        next_backing = set_last(_new_chunk_with_bit(chunk, i & 0xff, boolean(False)))
 
     # if possible, summarize
-    can_summarize = (target & 1) == 0
+    can_summarize = (target & 1) == 0 and i & 0xff == 0
     if can_summarize:
         # summarize to the highest node possible.
         # I.e. the resulting target must be a right-hand, unless it's the only content node.
