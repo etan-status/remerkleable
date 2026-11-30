@@ -1,4 +1,5 @@
 from typing import cast, Sequence, Any, BinaryIO, Optional, TypeVar, Type, Union as PyUnion
+from functools import lru_cache
 from textwrap import indent
 import io
 from remerkleable.core import View, BackedView, ViewHook, ObjType
@@ -40,7 +41,9 @@ class Union(BackedView):
                     raise ValueError(f"selected None option, but value is not None: {value}")
                 selected_backing = zero_node(0)
             else:
-                if value is not None:
+                if type(value) is selected_type:  # not isinstance: a subclass may have more fields
+                    selected_backing = value.get_backing()
+                elif value is not None:
                     selected_backing = selected_type.coerce_view(value).get_backing()
                 else:
                     selected_backing = selected_type.default_node()
@@ -139,6 +142,8 @@ class Union(BackedView):
             if value is not None:
                 raise TypeError("When selecting None as type, the value must be none")
             selected_node = zero_node(0)
+        elif type(value) is selected_type:
+            selected_node = value.get_backing()
         else:
             selected_node = selected_type.coerce_view(value).get_backing()
         self.set_backing(PairNode(
@@ -185,6 +190,15 @@ class Union(BackedView):
         if not cls.is_valid_selector(int(key)):
             raise KeyError(f"key {key} is not a valid selector for union {repr(cls)}")
         return LEFT_GINDEX
+
+    @classmethod
+    @lru_cache(maxsize=None)
+    def type_tree_shape(cls) -> Any:
+        return f"u{tuple(0 if option is None else option.type_tree_shape() for option in cls.options())}"
+
+    @classmethod
+    def coerce_view(cls: Type[V], v: Any) -> V:
+        return cls(selector=v.selector(), value=v.value())  # type: ignore
 
     @classmethod
     def default_node(cls) -> Node:
