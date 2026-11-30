@@ -787,6 +787,11 @@ def test_compatible_union():
     assert loaded.selected_type() == Circle
     assert loaded == shape
 
+    # edit the selected data in place
+    shape.data().radius = 7
+    assert shape.data() == Circle(radius=7)
+    assert shape.hash_tree_root() == merkle_hash(Circle(radius=7).hash_tree_root(), uint8(2).hash_tree_root())
+
     assert Shape.key_to_static_gindex('__selector__') == RIGHT_GINDEX
     assert Shape.key_to_static_gindex(1) == LEFT_GINDEX
     assert Shape.key_to_static_gindex(2) == LEFT_GINDEX
@@ -815,6 +820,11 @@ def test_union():
     foo2 = Union[Example, uint64, uint16, uint128]()
     # 0 selector, default value
     assert foo2.hash_tree_root() == merkle_hash(merkle_hash(zero_hash, zero_hash), zero_hash)
+
+    # edit the selected value in place
+    foo2.value().more = 5
+    assert foo2.value() == Example(more=5)
+    assert foo2.hash_tree_root() == merkle_hash(Example(more=5).hash_tree_root(), zero_hash)
 
     # change the selected value
     foo2.change(2, uint16(3))

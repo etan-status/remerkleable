@@ -757,7 +757,7 @@ class CompatibleUnion(BackedView):
 
     def data(self) -> View:
         def handle_change(v: View) -> None:
-            _ = self.get_backing().setter(LEFT_GINDEX)(v.get_backing())
+            self.set_backing(self.get_backing().setter(LEFT_GINDEX)(v.get_backing()))
 
         return self.selected_type().view_from_backing(super().get_backing().get_left(), handle_change)
 
