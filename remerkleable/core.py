@@ -190,7 +190,10 @@ class View(Protocol, metaclass=ViewMeta):
     def __eq__(self, other):
         # TODO: should we check types here?
         if not isinstance(other, View):
-            other = self.__class__.coerce_view(other)
+            try:
+                other = self.__class__.coerce_view(other)
+            except Exception:
+                return False
         return self.hash_tree_root() == other.hash_tree_root()
 
     def __hash__(self):

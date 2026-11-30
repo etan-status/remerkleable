@@ -242,6 +242,10 @@ class ProgressiveList(MonoSubtreeView):
         return 0 <= count
 
     @classmethod
+    def is_fixed_byte_length(cls) -> bool:
+        return False
+
+    @classmethod
     def min_byte_length(cls) -> int:
         return 0
 
@@ -320,6 +324,10 @@ class ProgressiveBitlist(BitsView):
     @lru_cache(maxsize=None)
     def type_tree_shape(cls) -> Any:
         return 'l'
+
+    @classmethod
+    def is_fixed_byte_length(cls) -> bool:
+        return False
 
     @classmethod
     def min_byte_length(cls) -> int:
