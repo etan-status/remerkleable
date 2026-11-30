@@ -1,26 +1,19 @@
-.. image:: https://raw.githubusercontent.com/ethereum/remerkleable/master/docs/_static/logo.png
+.. image:: https://raw.githubusercontent.com/etan-status/remerkleable/master/docs/_static/logo.png
    :width: 100 px
 
 ``remerkleable``
 -----------------
 
-.. image:: https://img.shields.io/pypi/l/eth-remerkleable.svg
-    :target: https://pypi.python.org/pypi/eth-remerkleable
-
-.. image:: https://img.shields.io/pypi/pyversions/eth-remerkleable.svg
-    :target: https://pypi.python.org/pypi/eth-remerkleable
-
-.. image::  https://img.shields.io/pypi/status/eth-remerkleable.svg
-    :target: https://pypi.python.org/pypi/eth-remerkleable
-
-.. image:: https://img.shields.io/pypi/implementation/eth-remerkleable.svg
-    :target: https://pypi.python.org/pypi/eth-remerkleable
-
-.. image:: https://github.com/ethereum/remerkleable/workflows/Remerkleable%20Python%20CI/badge.svg
-    :target: https://github.com/ethereum/remerkleable/actions
+.. image:: https://github.com/etan-status/remerkleable/workflows/Remerkleable%20Python%20CI/badge.svg
+    :target: https://github.com/etan-status/remerkleable/actions
 
 
 **Re-merkle-able**: Typed mutable SSZ views over cached and immutable binary Merkle trees.
+
+New versions are not published to PyPI (``remerkleable`` stops at 0.1.28, ``eth-remerkleable`` at 0.1.31);
+install from a tag instead::
+
+    pip install "eth-remerkleable @ git+https://github.com/etan-status/remerkleable@v0.1.31"
 
 Features
 ---------
@@ -52,13 +45,13 @@ Features
 Project Links
 --------------
 
-- PyPI: https://pypi.python.org/pypi/eth-remerkleable
-- Issues: https://github.com/ethereum/remerkleable/issues
+- Source: https://github.com/etan-status/remerkleable
+- Issues: https://github.com/etan-status/remerkleable/issues
 
 Also see
 ---------
 
-- `SSZ: "SimpleSerialize", part of Ethereum Proof of Stake spec <https://github.com/ethereum/consensus-specs/blob/master/ssz/simple-serialize.md>`_
+- `SSZ: "SimpleSerialize", part of Ethereum Proof of Stake spec <https://github.com/ethereum/consensus-specs/blob/v1.7.0-alpha.13/ssz/simple-serialize.md>`_
 - `SSZ draft spec <https://github.com/protolambda/eth2.0-ssz/>`_
 - `Ethereum Merkle trees information aggregate <https://github.com/protolambda/eth-merkle-trees>`_
 
