@@ -13,7 +13,7 @@
 New versions are not published to PyPI (``remerkleable`` stops at 0.1.28, ``eth-remerkleable`` at 0.1.31);
 install from a tag instead::
 
-    pip install "eth-remerkleable @ git+https://github.com/etan-status/remerkleable@v0.1.31"
+    pip install "eth-remerkleable @ git+https://github.com/etan-status/remerkleable@v0.1.32"
 
 Features
 ---------

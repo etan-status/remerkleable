@@ -1,6 +1,42 @@
 Changelog
 ==========
 
+v0.1.32
+--------
+
+- Reject non-canonical container offsets, by @eth2353
+- Raise minimum Python to 3.12
+- Fix `Bitlist.pop` and `ProgressiveBitlist.pop`
+- Fix lost edits through `Union.value` and `CompatibleUnion.data`
+- Fix `to_obj` of lists holding a `CompatibleUnion`
+- Fix nesting and assignment of `Union` values
+- Reject bytes after a `Union`'s `None` selector
+- Fix coercion of nested lists and of bitfield inputs
+- Fix `navigate_type` of byte arrays and of an empty path
+- Fix equality with `None` and `is_fixed_byte_length` of progressive types
+- Remove PyPI release infrastructure; install from a tag
+
+v0.1.31
+--------
+
+- Fix JSON-serialization for `ProgressiveList[byte]`
+
+v0.1.30
+--------
+
+- Optimize uint arithmetic performance, by @jtraglia
+
+v0.1.29
+--------
+
+- Support EIP-7916: `ProgressiveList` and `ProgressiveBitlist`
+- Support EIP-7495: `ProgressiveContainer`
+- Support EIP-8016: `CompatibleUnion`
+- Remove `StableContainer` and `Profile`, superseded by `ProgressiveContainer`
+- Raise `IndexError` instead of `NavigationError` for bitfield indices out of bounds
+- Reject invalid bools, invalid uints and containers with unconsumed data when parsing
+- Rename package to `eth-remerkleable`, by @jtraglia
+
 v0.1.28
 --------
 
