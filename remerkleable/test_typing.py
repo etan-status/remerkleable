@@ -223,7 +223,7 @@ def test_list_1(typ: Type[View]):
     assert issubclass(typ, View)
     assert not issubclass(int, View)
 
-    assert not typ.is_fixed_byte_length()
+    assert typ.is_fixed_byte_length() is False
 
     assert len(typ()) == 0  # empty
     assert len(typ(uint64(0))) == 1  # single arg
@@ -236,6 +236,8 @@ def test_list_1(typ: Type[View]):
     v[0] = uint64(123)
     assert v[0] == 123
     assert isinstance(v[0], uint64)
+    assert v in [None, v]  # compare with None
+    assert v != [0] * 129  # compare with a longer py list
 
     assert isinstance(v, base_typ)
     assert isinstance(v, View)
@@ -562,6 +564,7 @@ def test_bitlist_iter():
 
 @pytest.mark.parametrize("typ", [Bitlist[200], ProgressiveBitlist])
 def test_bitlist_access(typ: Type[View]):
+    assert typ.is_fixed_byte_length() is False
     bf = typ(i % 2 == 1 for i in range(200))
     assert bf[int(123)]
     assert bf[uint64(123)]
