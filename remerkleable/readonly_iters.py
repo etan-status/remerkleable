@@ -262,16 +262,21 @@ class NodeIter(object):
 class ComplexElemIter(NodeIter):
     """Iterates a subtree by traversing it with a stack (thus readonly), reusing a view to return elements"""
 
-    reused_view: View
-    __slots__ = ('reused_view',)
+    elem_type: Type[View]
+    reused_view: Optional[View]
+    __slots__ = ('elem_type', 'reused_view')
 
     def __init__(self, anchor: Node, depth: int, length: int, elem_type: Type[View]):
         super().__init__(anchor, depth, length)
-        self.reused_view = elem_type.default(None)
+        self.elem_type = elem_type
+        self.reused_view = None  # created from the first element, as not every type has a default
 
     def __next__(self):
         node = super().__next__()
-        self.reused_view.set_backing(node)
+        if self.reused_view is None:
+            self.reused_view = self.elem_type.view_from_backing(node, None)
+        else:
+            self.reused_view.set_backing(node)
         return self.reused_view
 
 

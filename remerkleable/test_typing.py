@@ -792,6 +792,13 @@ def test_compatible_union():
     assert shape.data() == Circle(radius=7)
     assert shape.hash_tree_root() == merkle_hash(Circle(radius=7).hash_tree_root(), uint8(2).hash_tree_root())
 
+    # to_obj of lists holding a compatible union
+    class ShapeHolder(Container):
+        shape: Shape
+
+    assert List[Shape, 4](square, shape).to_obj() == [square.to_obj(), shape.to_obj()]
+    assert ProgressiveList[ShapeHolder](ShapeHolder(shape=shape)).to_obj() == [{'shape': shape.to_obj()}]
+
     assert Shape.key_to_static_gindex('__selector__') == RIGHT_GINDEX
     assert Shape.key_to_static_gindex(1) == LEFT_GINDEX
     assert Shape.key_to_static_gindex(2) == LEFT_GINDEX
