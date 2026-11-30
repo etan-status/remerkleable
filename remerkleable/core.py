@@ -75,7 +75,7 @@ class Path(object):
         return concat_gindices(step_gindices)
 
     def navigate_type(self) -> Type["View"]:
-        return self.path[-1][1]
+        return self.anchor if len(self.path) == 0 else self.path[-1][1]
 
     def navigate_view(self, v: "View") -> "View":
         for step, _ in self.path:
