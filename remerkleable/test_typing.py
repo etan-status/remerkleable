@@ -685,6 +685,7 @@ def test_compatible_union():
     assert List[uint64, 128].type_tree_shape() == ('l128', 64)
     assert Vector[uint16, 123].type_tree_shape() == ('v123', 16)
     assert ProgressiveList[uint256].type_tree_shape() == ('l', 256)
+    assert Union[None, uint8].type_tree_shape() == 'u(0, 8)'
 
     class Foo(Container):
         a: uint8
@@ -761,11 +762,16 @@ def test_compatible_union():
     with pytest.raises(TypeError):
         _ = CompatibleUnion({1: ProgressiveList[Square], 2: ProgressiveList[Shape]})
 
+    _ = CompatibleUnion({1: ProgressiveList[Union[None, uint8]], 2: ProgressiveList[Union[None, uint8]]})
+    with pytest.raises(TypeError):
+        _ = CompatibleUnion({1: ProgressiveList[Union[None, uint8]], 2: ProgressiveList[Union[None, uint16]]})
+
     square = Shape(selector=1, data=Square())
     assert square.hash_tree_root() == merkle_hash(Square().hash_tree_root(), uint8(1).hash_tree_root())
     assert square.data() == Square()
     assert square.selector() == 1
     assert square.selected_type() == Square
+    assert Union[None, Shape](selector=1, value=square).value() == square
 
     circle = Shape(selector=2, data=Circle())
     assert circle.data() == Circle()
@@ -878,6 +884,11 @@ def test_union():
     assert len(data_back) == 2
 
     assert Union[None, uint64]().to_obj()['value'] is None
+
+    nested = Union[None, Union[uint8, uint16]].decode_bytes(bytes.fromhex('01013412'))
+    assert nested.encode_bytes().hex() == '01013412'
+    nested.change(1, Union[uint8, uint16](selector=0, value=uint8(7)))
+    assert nested.encode_bytes().hex() == '010007'
 
     gindex_test_typ = Union[None, uint16, uint64]
     assert gindex_test_typ.key_to_static_gindex('__selector__') == RIGHT_GINDEX
