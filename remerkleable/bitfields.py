@@ -1,7 +1,6 @@
 from functools import lru_cache
 from typing import cast, BinaryIO, List as PyList, Any, Tuple, TypeVar, Type
-from types import GeneratorType
-from collections.abc import Sequence as ColSequence
+from collections.abc import Iterable, Sequence as ColSequence
 import io
 from remerkleable.core import BackedView, FixedByteLengthViewHelper, \
     pack_bits_to_chunks, View, ObjType, ObjParseException
@@ -223,7 +222,7 @@ class Bitlist(BitsView):
     def __new__(cls, *args, **kwargs):
         vals = list(args)
         if len(vals) > 0:
-            if len(vals) == 1 and isinstance(vals[0], (GeneratorType, list, tuple)):
+            if len(vals) == 1 and isinstance(vals[0], Iterable):
                 vals = list(vals[0])
             limit = cls.limit()
             if len(vals) > limit:
@@ -381,7 +380,7 @@ class Bitvector(BitsView, FixedByteLengthViewHelper):
     def __new__(cls, *args, **kwargs):
         vals = list(args)
         if len(vals) > 0:
-            if len(vals) == 1 and isinstance(vals[0], (GeneratorType, list, tuple)):
+            if len(vals) == 1 and isinstance(vals[0], Iterable):
                 vals = list(vals[0])
             veclen = cls.vector_length()
             if len(vals) != veclen:

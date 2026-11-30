@@ -4,6 +4,7 @@
 # - `CompatibleUnion` according to https://eips.ethereum.org/EIPS/eip-8016
 
 from collections import defaultdict
+from collections.abc import Iterable
 from functools import lru_cache
 from typing import Any, BinaryIO, Dict, Iterator, Literal, Optional, Sequence, Tuple, Type, TypeVar, Union
 from types import GeneratorType
@@ -288,7 +289,7 @@ class ProgressiveBitlist(BitsView):
     def __new__(cls, *args, **kwargs):
         vals = list(args)
         if len(vals) > 0:
-            if len(vals) == 1 and isinstance(vals[0], (GeneratorType, list, tuple)):
+            if len(vals) == 1 and isinstance(vals[0], Iterable):
                 vals = list(vals[0])
             input_bits = list(map(bool, vals))
             input_nodes = pack_bits_to_chunks(input_bits)

@@ -241,6 +241,7 @@ def test_list_1(typ: Type[View]):
     assert isinstance(v, View)
 
     assert len(typ([i for i in range(10)])) == 10  # cast py list to SSZ list
+    assert List[typ, 1].coerce_view(iter([[5]]))[0] == typ(5)  # cast nested py iterable with one element
 
 
 @pytest.mark.parametrize("typ", [List[uint32, 128], ProgressiveList[uint32]])
@@ -510,6 +511,7 @@ def test_bitvector_iter():
         # get a somewhat random bitvector
         bools = list(rng.randint(0, 1) == 1 for i in range(size))
         b = Bitvector[size](*bools)
+        assert Bitvector[size](b) == b
         # Test iterator
         for i, bit in enumerate(b):
             assert bool(bit) == bools[i]
@@ -538,6 +540,7 @@ def test_bitlist_iter():
             # get a somewhat random bitvector
             bools = list(rng.randint(0, 1) == 1 for i in range(length))
             b = typ(*bools)
+            assert typ(b) == b
             # Test iterator
             for i, bit in enumerate(b):
                 assert bool(bit) == bools[i]
