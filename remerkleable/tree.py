@@ -177,7 +177,6 @@ class RebindableNode(Node):
         prev_bit = first
         node: Node = self
         for bit in bit_iter:
-            parent = node
             if prev_bit:
                 node = node.get_right()
             else:
@@ -186,8 +185,8 @@ class RebindableNode(Node):
             if node.is_leaf():
                 if not expand:
                     raise NavigationError
-                child = parent.hasher.zero_node(depth - 1)
-                node = parent.hasher.pair_node(child, child)
+                child = node.hasher.zero_node(depth - 1)
+                node = node.hasher.pair_node(child, child)
             # Ignored typing, since the rebind methods are `Callable[[Arg(Node, 'v')], Node]` (mypy specific)
             # instead of `Callable[[Node], Node]` (aka `Link`)
             if bit:
@@ -303,7 +302,7 @@ def subtree_fill_to_length(bottom: Node, depth: int, length: int, hasher: Hasher
         else:
             raise NavigationError
     if depth == 1:
-        return hasher.pair_node(bottom, bottom if length > 1 else zero_node(0))
+        return hasher.pair_node(bottom, bottom if length > 1 else hasher.zero_node(0))
     else:
         anchor = 1 << depth
         pivot = anchor >> 1
@@ -327,7 +326,7 @@ def subtree_fill_to_contents(nodes: List[Node], depth: int, hasher: Hasher = Has
         else:
             raise NavigationError
     if depth == 1:
-        return hasher.pair_node(nodes[0], nodes[1] if len(nodes) > 1 else zero_node(0))
+        return hasher.pair_node(nodes[0], nodes[1] if len(nodes) > 1 else hasher.zero_node(0))
     else:
         anchor = 1 << depth
         pivot = anchor >> 1

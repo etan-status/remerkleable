@@ -84,7 +84,7 @@ def pop_and_summarize(backing: Node, tree_depth: int, i: int, elem_type: Type[Vi
     else:
         target = to_gindex(i, tree_depth)
         set_last = backing.setter(target)
-        next_backing = set_last(zero_node(0))
+        next_backing = set_last(backing.hasher.zero_node(0))
         can_summarize = (target & 1) == 0
 
     # if possible, summarize

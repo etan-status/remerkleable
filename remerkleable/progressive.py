@@ -25,7 +25,7 @@ V = TypeVar('V', bound=View)
 
 def subtree_fill_progressive(nodes: Sequence[Node], depth: int = 0, hasher: Hasher = Hasher.sha256) -> Node:
     if len(nodes) == 0:
-        return zero_node(0)
+        return hasher.zero_node(0)
     base_size = 1 << depth
     return hasher.pair_node(
         subtree_fill_to_contents(nodes[:base_size], depth, hasher),  # type: ignore
@@ -115,7 +115,7 @@ class ProgressiveList(MonoSubtreeView):
             input_nodes = cls.views_into_chunks(input_views)
             contents = subtree_fill_progressive(input_nodes, hasher=cls._hasher)
         else:
-            contents = zero_node(0)
+            contents = cls._hasher.zero_node(0)
         backing = cls._hasher.pair_node(contents, uint256(len(input_views)).get_backing())
         return super().__new__(cls, backing=backing, hook=hook, **kwargs)
 
@@ -172,7 +172,7 @@ class ProgressiveList(MonoSubtreeView):
         next_backing = self.get_backing()
         if i == 0:  # Create new subtree
             hasher = self.__class__._hasher
-            next_backing = next_backing.setter(gindex)(hasher.pair_node(hasher.zero_node(d), zero_node(0)))
+            next_backing = next_backing.setter(gindex)(hasher.pair_node(hasher.zero_node(d), hasher.zero_node(0)))
         gindex = Gindex(gindex << 1)
         next_backing = next_backing.setter(gindex)(append_view(
             next_backing.getter(gindex), d, i, v, elem_type, is_packed))
@@ -187,7 +187,8 @@ class ProgressiveList(MonoSubtreeView):
         i = ll - 1
 
         if i == 0:
-            self.set_backing(self.__class__._hasher.pair_node(zero_node(0), zero_node(0)))
+            hasher = self.__class__._hasher
+            self.set_backing(hasher.pair_node(hasher.zero_node(0), zero_node(0)))
             return
 
         elem_type = self.__class__.element_cls()
@@ -196,7 +197,7 @@ class ProgressiveList(MonoSubtreeView):
 
         next_backing = self.get_backing()
         if i == 0:  # Delete entire subtree
-            next_backing = next_backing.setter(gindex)(zero_node(0))
+            next_backing = next_backing.setter(gindex)(self.__class__._hasher.zero_node(0))
         else:
             gindex = Gindex(gindex << 1)
             next_backing = next_backing.setter(gindex)(pop_and_summarize(
@@ -227,7 +228,7 @@ class ProgressiveList(MonoSubtreeView):
 
     @classmethod
     def default_node(cls) -> Node:
-        return cls._hasher.pair_node(zero_node(0), zero_node(0))  # mix-in 0 as list length
+        return cls._hasher.pair_node(cls._hasher.zero_node(0), zero_node(0))  # mix-in 0 as list length
 
     @classmethod
     def type_repr(cls) -> str:
@@ -315,7 +316,7 @@ class ProgressiveBitlist(BitsView):
 
     @classmethod
     def default_node(cls) -> Node:
-        return cls._hasher.pair_node(zero_node(0), zero_node(0))  # mix-in 0 as list length
+        return cls._hasher.pair_node(cls._hasher.zero_node(0), zero_node(0))  # mix-in 0 as list length
 
     @classmethod
     def type_repr(cls) -> str:
@@ -350,7 +351,7 @@ class ProgressiveBitlist(BitsView):
         next_backing = self.get_backing()
         if i == 0:  # Create new subtree
             hasher = self.__class__._hasher
-            next_backing = next_backing.setter(gindex)(hasher.pair_node(hasher.zero_node(d), zero_node(0)))
+            next_backing = next_backing.setter(gindex)(hasher.pair_node(hasher.zero_node(d), hasher.zero_node(0)))
         gindex = Gindex(gindex << 1)
         next_backing = next_backing.setter(gindex)(append_bit(
             next_backing.getter(gindex), d, i, v))
@@ -365,14 +366,15 @@ class ProgressiveBitlist(BitsView):
         i = ll - 1
 
         if i == 0:
-            self.set_backing(self.__class__._hasher.pair_node(zero_node(0), zero_node(0)))
+            hasher = self.__class__._hasher
+            self.set_backing(hasher.pair_node(hasher.zero_node(0), zero_node(0)))
             return
 
         gindex, d, i = to_target_progressive_bitlist(i)
 
         next_backing = self.get_backing()
         if i == 0:  # Delete entire subtree
-            next_backing = next_backing.setter(gindex)(zero_node(0))
+            next_backing = next_backing.setter(gindex)(self.__class__._hasher.zero_node(0))
         else:
             gindex = Gindex(gindex << 1)
             next_backing = next_backing.setter(gindex)(pop_bit(
@@ -518,7 +520,7 @@ class ProgressiveContainer(Container):
                 field_index = 0
                 for fkey, ftyp in cls.fields().items():
                     while active_fields[field_index] == 0:
-                        input_nodes.append(zero_node(0))
+                        input_nodes.append(cls._hasher.zero_node(0))
                         field_index += 1
                     if fkey in kwargs:
                         finput = kwargs.pop(fkey)
@@ -564,7 +566,7 @@ class ProgressiveContainer(Container):
         field_index = 0
         for ftyp in cls.fields().values():
             while active_fields[field_index] == 0:
-                input_nodes.append(zero_node(0))
+                input_nodes.append(cls._hasher.zero_node(0))
                 field_index += 1
             input_nodes.append(ftyp.default_node())
             field_index += 1
