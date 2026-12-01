@@ -131,6 +131,10 @@ class Hasher(object):
         self.pair_node = pair_node
         self.root_node = root_node
         self.zero_node = zero_node
+        for cls in (pair_node, root_node):
+            if 'hasher' in cls.__dict__:
+                raise TypeError(f"{cls.__name__} already has a hasher")
+            cls.hasher = self
 
 
 def identity(v: Node) -> Node:
@@ -210,10 +214,6 @@ class PairNode(RebindableNode, Node):
         self.left = left
         self.right = right
         self._root = None
-
-    def combine(self, left: Node, right: Node) -> Node:
-        # Override to directly construct the node instead of through self.hasher.pair_node
-        return self.__class__(left, right)
 
     def get_left(self) -> "Node":
         return self.left
