@@ -134,7 +134,8 @@ class Hasher(object):
         for cls in (pair_node, root_node):
             if 'hasher' in cls.__dict__:
                 raise TypeError(f"{cls.__name__} already has a hasher")
-            cls.hasher = self
+        pair_node.hasher = self
+        root_node.hasher = self
 
 
 def identity(v: Node) -> Node:
