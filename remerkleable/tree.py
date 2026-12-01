@@ -129,13 +129,13 @@ class Hasher(object):
 
     def __init__(self, merkle_hash: Callable[[Root, Root], Root], zero_hashes: List[Root],
                  pair_node: Type["PairNode"], root_node: Type["RootNode"]):
+        for cls in (pair_node, root_node):
+            if 'hasher' in cls.__dict__:
+                raise TypeError(f"{cls.__name__} already has a hasher")
         self.merkle_hash = merkle_hash
         self.zero_hashes = zero_hashes
         self.pair_node = pair_node
         self.root_node = root_node
-        for cls in (pair_node, root_node):
-            if 'hasher' in cls.__dict__:
-                raise TypeError(f"{cls.__name__} already has a hasher")
         pair_node.hasher = self
         root_node.hasher = self
 
@@ -233,7 +233,7 @@ class PairNode(RebindableNode, Node):
     def merkle_root(self) -> Root:
         if self._root is not None:
             return self._root
-        self._root = merkle_hash(self.left.merkle_root(), self.right.merkle_root())
+        self._root = self.hasher.merkle_hash(self.left.merkle_root(), self.right.merkle_root())
         return self._root
 
     def __repr__(self) -> str:
