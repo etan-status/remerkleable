@@ -4,7 +4,7 @@ from textwrap import indent
 import io
 from remerkleable.core import View, BackedView, ViewHook, ObjType
 from remerkleable.basic import uint256
-from remerkleable.tree import Node, zero_node, Gindex, PairNode
+from remerkleable.tree import Node, zero_node, Gindex
 from remerkleable.tree import LEFT_GINDEX, RIGHT_GINDEX
 
 Options = Sequence[PyUnion[Type[View], None]]
@@ -57,7 +57,7 @@ class Union(BackedView):
             else:
                 selected_backing = selected_type.default_node()
 
-        backing = PairNode(
+        backing = cls._hasher.pair_node(
             left=selected_backing,
             right=uint256(selector).get_backing())
         return super().__new__(cls, backing=backing, hook=hook, **kwargs)
@@ -146,7 +146,7 @@ class Union(BackedView):
             selected_node = value.get_backing()
         else:
             selected_node = selected_type.coerce_view(value).get_backing()
-        self.set_backing(PairNode(
+        self.set_backing(self.__class__._hasher.pair_node(
             left=selected_node,
             right=uint256(selector).get_backing()))
 
@@ -208,7 +208,7 @@ class Union(BackedView):
             content_node = zero_node(0)
         else:
             content_node = default_option.default_node()
-        return PairNode(content_node, zero_node(0))  # mix-in 0 as selector
+        return cls._hasher.pair_node(content_node, zero_node(0))  # mix-in 0 as selector
 
     @classmethod
     def is_fixed_byte_length(cls) -> bool:

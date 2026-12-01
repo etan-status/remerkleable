@@ -1,4 +1,4 @@
-from typing import Callable, NewType, List, Optional, Protocol, TypeVar, Iterable, Iterator, Tuple
+from typing import Callable, ClassVar, NewType, List, Optional, Protocol, Type, TypeVar, Iterable, Iterator, Tuple
 from remerkleable.settings import Root, merkle_hash, zero_hashes
 
 
@@ -61,6 +61,8 @@ class Node(Protocol):
     # This way tree nodes can have 0 attribute dicts, saving ~30% memory in a 250.000 validator BeaconState SSZ test.
     __slots__ = ()
 
+    hasher: ClassVar["Hasher"]
+
     def get_left(self) -> "Node":
         raise NavigationError
 
@@ -96,7 +98,10 @@ class Node(Protocol):
     def summarize_into(self, target: Gindex) -> SummaryLink:
         setter = self.setter(target)
         node = self.getter(target)
-        return lambda: setter(RootNode(node.merkle_root()))
+        return lambda: setter(node.summary())
+
+    def summary(self) -> "Node":
+        return self.hasher.root_node(self.merkle_root())
 
     @property
     def root(self) -> Root:
@@ -108,6 +113,24 @@ class Node(Protocol):
 
 def zero_node(depth: int) -> "RootNode":
     return RootNode(zero_hashes[depth])
+
+
+class Hasher(object):
+    """Builds the nodes of trees that are Merkleized with one hash function."""
+
+    __slots__ = 'pair_node', 'root_node', 'zero_node'
+
+    pair_node: Type["PairNode"]
+    root_node: Type["RootNode"]
+    zero_node: Callable[[int], "RootNode"]
+
+    sha256: ClassVar["Hasher"]
+
+    def __init__(self, pair_node: Type["PairNode"], root_node: Type["RootNode"],
+                 zero_node: Callable[[int], "RootNode"]):
+        self.pair_node = pair_node
+        self.root_node = root_node
+        self.zero_node = zero_node
 
 
 def identity(v: Node) -> Node:
@@ -128,8 +151,10 @@ V = TypeVar('V', bound=Node)
 class RebindableNode(Node):
     __slots__ = ()
 
+    hasher: ClassVar[Hasher]
+
     def combine(self, left: Node, right: Node) -> Node:
-        return PairNode(left, right)
+        return self.hasher.pair_node(left, right)
 
     def rebind_left(self, v: Node) -> Node:
         return self.combine(v, self.get_right())
@@ -152,6 +177,7 @@ class RebindableNode(Node):
         prev_bit = first
         node: Node = self
         for bit in bit_iter:
+            parent = node
             if prev_bit:
                 node = node.get_right()
             else:
@@ -160,8 +186,8 @@ class RebindableNode(Node):
             if node.is_leaf():
                 if not expand:
                     raise NavigationError
-                child = zero_node(depth - 1)
-                node = self.combine(child, child)
+                child = parent.hasher.zero_node(depth - 1)
+                node = parent.hasher.pair_node(child, child)
             # Ignored typing, since the rebind methods are `Callable[[Arg(Node, 'v')], Node]` (mypy specific)
             # instead of `Callable[[Node], Node]` (aka `Link`)
             if bit:
@@ -186,6 +212,10 @@ class PairNode(RebindableNode, Node):
         self.right = right
         self._root = None
 
+    def combine(self, left: Node, right: Node) -> Node:
+        # Override to directly construct the node instead of through self.hasher.pair_node
+        return self.__class__(left, right)
+
     def get_left(self) -> "Node":
         return self.left
 
@@ -205,64 +235,6 @@ class PairNode(RebindableNode, Node):
         return f"H({self.left}, {self.right})"
 
 
-def subtree_fill_to_depth(bottom: Node, depth: int) -> Node:
-    node = bottom
-    while depth > 0:
-        node = PairNode(node, node)
-        depth -= 1
-    return node
-
-
-def subtree_fill_to_length(bottom: Node, depth: int, length: int) -> Node:
-    if length == 0:
-        return zero_node(depth)
-    if length > (1 << depth):
-        raise Exception("too many nodes")
-    if length == (1 << depth):
-        return subtree_fill_to_depth(bottom, depth)
-    if depth == 0:
-        if length == 1:
-            return bottom
-        else:
-            raise NavigationError
-    if depth == 1:
-        return PairNode(bottom, bottom if length > 1 else zero_node(0))
-    else:
-        anchor = 1 << depth
-        pivot = anchor >> 1
-        if length <= pivot:
-            return PairNode(subtree_fill_to_length(bottom, depth - 1, length), zero_node(depth - 1))
-        else:
-            return PairNode(
-                subtree_fill_to_depth(bottom, depth-1),
-                subtree_fill_to_length(bottom, depth-1, length - pivot)
-            )
-
-
-def subtree_fill_to_contents(nodes: List[Node], depth: int) -> Node:
-    if len(nodes) == 0:
-        return zero_node(depth)
-    if len(nodes) > (1 << depth):
-        raise Exception("too many nodes")
-    if depth == 0:
-        if len(nodes) == 1:
-            return nodes[0]
-        else:
-            raise NavigationError
-    if depth == 1:
-        return PairNode(nodes[0], nodes[1] if len(nodes) > 1 else zero_node(0))
-    else:
-        anchor = 1 << depth
-        pivot = anchor >> 1
-        if len(nodes) <= pivot:
-            return PairNode(subtree_fill_to_contents(nodes, depth - 1), zero_node(depth - 1))
-        else:
-            return PairNode(
-                subtree_fill_to_contents(nodes[:pivot], depth-1),
-                subtree_fill_to_contents(nodes[pivot:], depth-1)
-            )
-
-
 class RootNode(Node):
     """An optimized root-holding node. To check if a Node functions as node without children,
      use node.is_leaf(), since there may be more classes implementing non-child node behavior."""
@@ -270,6 +242,7 @@ class RootNode(Node):
     __slots__ = '_root'
 
     _root: Root
+    hasher: ClassVar[Hasher]
 
     def __init__(self, root: Root):
         self._root = root
@@ -288,8 +261,8 @@ class RootNode(Node):
         if target == 1:
             return identity
         if expand:
-            child = zero_node(target.bit_length() - 2)
-            return PairNode(child, child).setter(target, expand=True)
+            child = self.hasher.zero_node(target.bit_length() - 2)
+            return self.hasher.pair_node(child, child).setter(target, expand=True)
         else:
             raise NavigationError
 
@@ -303,6 +276,68 @@ class RootNode(Node):
 
     def __repr__(self):
         return f"0x{self._root.hex()}"
+
+
+Hasher.sha256 = Hasher(PairNode, RootNode, zero_node)
+Node.hasher = Hasher.sha256
+
+
+def subtree_fill_to_depth(bottom: Node, depth: int, hasher: Hasher = Hasher.sha256) -> Node:
+    node = bottom
+    while depth > 0:
+        node = hasher.pair_node(node, node)
+        depth -= 1
+    return node
+
+
+def subtree_fill_to_length(bottom: Node, depth: int, length: int, hasher: Hasher = Hasher.sha256) -> Node:
+    if length == 0:
+        return hasher.zero_node(depth)
+    if length > (1 << depth):
+        raise Exception("too many nodes")
+    if length == (1 << depth):
+        return subtree_fill_to_depth(bottom, depth, hasher)
+    if depth == 0:
+        if length == 1:
+            return bottom
+        else:
+            raise NavigationError
+    if depth == 1:
+        return hasher.pair_node(bottom, bottom if length > 1 else zero_node(0))
+    else:
+        anchor = 1 << depth
+        pivot = anchor >> 1
+        if length <= pivot:
+            return hasher.pair_node(subtree_fill_to_length(bottom, depth - 1, length, hasher), hasher.zero_node(depth - 1))
+        else:
+            return hasher.pair_node(
+                subtree_fill_to_depth(bottom, depth-1, hasher),
+                subtree_fill_to_length(bottom, depth-1, length - pivot, hasher)
+            )
+
+
+def subtree_fill_to_contents(nodes: List[Node], depth: int, hasher: Hasher = Hasher.sha256) -> Node:
+    if len(nodes) == 0:
+        return hasher.zero_node(depth)
+    if len(nodes) > (1 << depth):
+        raise Exception("too many nodes")
+    if depth == 0:
+        if len(nodes) == 1:
+            return nodes[0]
+        else:
+            raise NavigationError
+    if depth == 1:
+        return hasher.pair_node(nodes[0], nodes[1] if len(nodes) > 1 else zero_node(0))
+    else:
+        anchor = 1 << depth
+        pivot = anchor >> 1
+        if len(nodes) <= pivot:
+            return hasher.pair_node(subtree_fill_to_contents(nodes, depth - 1, hasher), hasher.zero_node(depth - 1))
+        else:
+            return hasher.pair_node(
+                subtree_fill_to_contents(nodes[:pivot], depth-1, hasher),
+                subtree_fill_to_contents(nodes[pivot:], depth-1, hasher)
+            )
 
 
 def leaf_iter(node: Node) -> Iterator[Node]:

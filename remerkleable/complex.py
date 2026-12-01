@@ -9,7 +9,7 @@ from remerkleable.core import View, BackedView, BasicView, OFFSET_BYTE_LENGTH,\
     ViewHook, ObjType, ObjParseException
 from remerkleable.basic import uint256, uint8, uint32
 from remerkleable.tree import Node, subtree_fill_to_length, subtree_fill_to_contents,\
-    zero_node, Gindex, PairNode, to_gindex, NavigationError, get_depth, RIGHT_GINDEX
+    zero_node, Gindex, to_gindex, NavigationError, get_depth, RIGHT_GINDEX
 from remerkleable.subtree import SubtreeView
 from remerkleable.readonly_iters import PackedIter, ComplexElemIter, ComplexFreshElemIter, ContainerElemIter
 
@@ -363,8 +363,8 @@ class List(MonoSubtreeView):
                 else:
                     input_views.append(elem_cls.coerce_view(el))
             input_nodes = cls.views_into_chunks(input_views)
-            contents = subtree_fill_to_contents(input_nodes, cls.contents_depth())
-            backing = PairNode(contents, uint256(len(input_views)).get_backing())
+            contents = subtree_fill_to_contents(input_nodes, cls.contents_depth(), cls._hasher)
+            backing = cls._hasher.pair_node(contents, uint256(len(input_views)).get_backing())
         return super().__new__(cls, backing=backing, hook=hook, **kwargs)
 
     def __class_getitem__(cls, params) -> Type["List"]:
@@ -510,7 +510,7 @@ class List(MonoSubtreeView):
 
     @classmethod
     def default_node(cls) -> Node:
-        return PairNode(zero_node(cls.contents_depth()), zero_node(0))  # mix-in 0 as list length
+        return cls._hasher.pair_node(cls._hasher.zero_node(cls.contents_depth()), zero_node(0))  # mix-in 0 as list length
 
     @classmethod
     def is_fixed_byte_length(cls) -> bool:
@@ -565,7 +565,7 @@ class Vector(MonoSubtreeView):
                 else:
                     input_views.append(elem_cls.coerce_view(el))
             input_nodes = cls.views_into_chunks(input_views)
-            backing = subtree_fill_to_contents(input_nodes, cls.tree_depth())
+            backing = subtree_fill_to_contents(input_nodes, cls.tree_depth(), cls._hasher)
         return super().__new__(cls, backing=backing, hook=hook, **kwargs)
 
     def __class_getitem__(cls, params) -> Type["Vector"]:
@@ -685,7 +685,7 @@ class Vector(MonoSubtreeView):
             elem = zero_node(0)
         else:
             elem = elem_type.default_node()
-        return subtree_fill_to_length(elem, cls.tree_depth(), length)
+        return subtree_fill_to_length(elem, cls.tree_depth(), length, cls._hasher)
 
     @classmethod
     def is_fixed_byte_length(cls) -> bool:
@@ -735,7 +735,7 @@ class _ContainerBase(ComplexView):
         if append_nodes is None:
             raise Exception("cannot init container without fields")
 
-        backing = subtree_fill_to_contents(append_nodes, cls.tree_depth())
+        backing = subtree_fill_to_contents(append_nodes, cls.tree_depth(), cls._hasher)
         out = super().__new__(cls, backing=backing, hook=hook)
         return out
 
@@ -861,7 +861,8 @@ class Container(_ContainerBase):
 
     @classmethod
     def default_node(cls) -> Node:
-        return subtree_fill_to_contents([field.default_node() for field in cls.fields().values()], cls.tree_depth())
+        return subtree_fill_to_contents(
+            [field.default_node() for field in cls.fields().values()], cls.tree_depth(), cls._hasher)
 
     def value_byte_length(self) -> int:
         if self.__class__.is_fixed_byte_length():
