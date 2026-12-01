@@ -118,24 +118,29 @@ def zero_node(depth: int) -> "RootNode":
 class Hasher(object):
     """Builds the nodes of trees that are Merkleized with one hash function."""
 
-    __slots__ = 'pair_node', 'root_node', 'zero_node'
+    __slots__ = 'merkle_hash', 'zero_hashes', 'pair_node', 'root_node'
 
+    merkle_hash: Callable[[Root, Root], Root]
+    zero_hashes: List[Root]
     pair_node: Type["PairNode"]
     root_node: Type["RootNode"]
-    zero_node: Callable[[int], "RootNode"]
 
     sha256: ClassVar["Hasher"]
 
-    def __init__(self, pair_node: Type["PairNode"], root_node: Type["RootNode"],
-                 zero_node: Callable[[int], "RootNode"]):
+    def __init__(self, merkle_hash: Callable[[Root, Root], Root], zero_hashes: List[Root],
+                 pair_node: Type["PairNode"], root_node: Type["RootNode"]):
+        self.merkle_hash = merkle_hash
+        self.zero_hashes = zero_hashes
         self.pair_node = pair_node
         self.root_node = root_node
-        self.zero_node = zero_node
         for cls in (pair_node, root_node):
             if 'hasher' in cls.__dict__:
                 raise TypeError(f"{cls.__name__} already has a hasher")
         pair_node.hasher = self
         root_node.hasher = self
+
+    def zero_node(self, depth: int) -> "RootNode":
+        return self.root_node(self.zero_hashes[depth])
 
 
 def identity(v: Node) -> Node:
@@ -278,7 +283,7 @@ class RootNode(Node):
         return f"0x{self._root.hex()}"
 
 
-Hasher.sha256 = Hasher(PairNode, RootNode, zero_node)
+Hasher.sha256 = Hasher(merkle_hash, zero_hashes, PairNode, RootNode)
 Node.hasher = Hasher.sha256
 
 
