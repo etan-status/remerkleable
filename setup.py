@@ -1,4 +1,10 @@
+from hashlib import new
 from setuptools import setup, find_packages
+
+try:
+    new("keccak-256", usedforsecurity=False)
+except ValueError:
+    raise SystemExit("remerkleable needs keccak-256 from hashlib (OpenSSL 3.2 or newer)")
 
 with open("README.rst", "rt", encoding="utf8") as f:
     readme = f.read()
@@ -32,7 +38,6 @@ setup(
         "Natural Language :: English",
         "Programming Language :: Python :: 3",
         "Programming Language :: Python :: 3.12",
-        "Programming Language :: Python :: Implementation :: PyPy",
         "Operating System :: OS Independent",
     ],
 )

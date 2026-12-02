@@ -23,7 +23,7 @@ from remerkleable.tree import Gindex, Hasher, NavigationError, Node, \
 V = TypeVar('V', bound=View)
 
 
-def subtree_fill_progressive(nodes: Sequence[Node], depth: int = 0, hasher: Hasher = Hasher.sha256) -> Node:
+def subtree_fill_progressive(nodes: Sequence[Node], depth: int = 0, hasher: Hasher = Hasher.default) -> Node:
     if len(nodes) == 0:
         return hasher.zero_node(0)
     base_size = 1 << depth

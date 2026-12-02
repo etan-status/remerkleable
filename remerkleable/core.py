@@ -235,7 +235,7 @@ class BackedView(View):
 
     __slots__ = '_hook', '_backing'
 
-    _hasher = Hasher.sha256
+    _hasher = Hasher.default
 
     @classmethod
     def view_from_backing(cls: Type[BackedV], node: Node, hook: Optional[ViewHook] = None) -> BackedV:
