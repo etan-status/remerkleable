@@ -12,7 +12,7 @@ RV = TypeVar('RV', bound="RawBytesView")
 
 
 class RawBytesView(bytes, View):
-    _hasher = Hasher.sha256
+    _hasher = Hasher.default
 
     def __new__(cls, *args, **kwargs):
         if len(args) == 0:
