@@ -2,7 +2,7 @@ from functools import lru_cache
 from typing import Optional, Any, TypeVar, Type, BinaryIO
 from types import GeneratorType
 from remerkleable.tree import Node, RootNode, Root, subtree_fill_to_contents, get_depth, to_gindex, \
-    subtree_fill_to_length, Gindex, PairNode
+    subtree_fill_to_length, Gindex, Hasher
 from remerkleable.core import View, ViewHook, zero_node, FixedByteLengthViewHelper, pack_bytes_to_chunks, ObjType, \
     ObjParseException
 from remerkleable.basic import byte, uint256
@@ -12,6 +12,8 @@ RV = TypeVar('RV', bound="RawBytesView")
 
 
 class RawBytesView(bytes, View):
+    _hasher = Hasher.sha256
+
     def __new__(cls, *args, **kwargs):
         if len(args) == 0:
             return super().__new__(cls, cls.default_bytes(), **kwargs)
@@ -90,7 +92,7 @@ class ByteVector(RawBytesView, FixedByteLengthViewHelper, View):
         class SpecialByteVectorView(ByteVector):
             @classmethod
             def default_node(cls) -> Node:
-                return subtree_fill_to_length(zero_node(0), tree_depth, chunk_count)
+                return subtree_fill_to_length(zero_node(0), tree_depth, chunk_count, cls._hasher)
 
             @classmethod
             def tree_depth(cls) -> int:
@@ -137,7 +139,7 @@ class ByteVector(RawBytesView, FixedByteLengthViewHelper, View):
         elif len(self) < 32:
             return RootNode(Root(self + b"\x00" * (32 - len(self))))
         else:
-            return subtree_fill_to_contents(pack_bytes_to_chunks(self), self.__class__.tree_depth())
+            return subtree_fill_to_contents(pack_bytes_to_chunks(self), self.__class__.tree_depth(), self.__class__._hasher)
 
     @classmethod
     def navigate_type(cls, key: Any) -> Type[View]:
@@ -226,8 +228,8 @@ class ByteList(RawBytesView, FixedByteLengthViewHelper, View):
             return cls.decode_bytes(bytez)
 
     def get_backing(self) -> Node:
-        return PairNode(
-            subtree_fill_to_contents(pack_bytes_to_chunks(self), self.__class__.contents_depth()),
+        return self.__class__._hasher.pair_node(
+            subtree_fill_to_contents(pack_bytes_to_chunks(self), self.__class__.contents_depth(), self.__class__._hasher),
             uint256(len(self)).get_backing()
         )
 
@@ -241,7 +243,7 @@ class ByteList(RawBytesView, FixedByteLengthViewHelper, View):
 
     @classmethod
     def default_node(cls) -> Node:
-        return PairNode(zero_node(cls.contents_depth()), zero_node(0))  # mix-in 0 as list length
+        return cls._hasher.pair_node(cls._hasher.zero_node(cls.contents_depth()), zero_node(0))  # mix-in 0 as list length
 
     @classmethod
     def navigate_type(cls, key: Any) -> Type[View]:

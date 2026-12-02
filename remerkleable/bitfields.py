@@ -4,7 +4,7 @@ from collections.abc import Iterable, Sequence as ColSequence
 import io
 from remerkleable.core import BackedView, FixedByteLengthViewHelper, \
     pack_bits_to_chunks, View, ObjType, ObjParseException
-from remerkleable.tree import Node, PairNode, zero_node, Gindex, to_gindex, Link, RootNode, NavigationError,\
+from remerkleable.tree import Node, zero_node, Gindex, to_gindex, Link, RootNode, NavigationError,\
     Root, subtree_fill_to_contents, subtree_fill_to_length, get_depth
 from remerkleable.basic import boolean, uint256
 from remerkleable.readonly_iters import BitfieldIter
@@ -229,8 +229,8 @@ class Bitlist(BitsView):
                 raise Exception(f"too many bitlist inputs: {len(vals)}, limit is: {limit}")
             input_bits = list(map(bool, vals))
             input_nodes = pack_bits_to_chunks(input_bits)
-            contents = subtree_fill_to_contents(input_nodes, cls.contents_depth())
-            kwargs['backing'] = PairNode(contents, uint256(len(input_bits)).get_backing())
+            contents = subtree_fill_to_contents(input_nodes, cls.contents_depth(), cls._hasher)
+            kwargs['backing'] = cls._hasher.pair_node(contents, uint256(len(input_bits)).get_backing())
         return super().__new__(cls, **kwargs)
 
     def __class_getitem__(cls, limit) -> Type["Bitlist"]:
@@ -258,7 +258,7 @@ class Bitlist(BitsView):
 
     @classmethod
     def default_node(cls) -> Node:
-        return PairNode(zero_node(cls.contents_depth()), zero_node(0))  # mix-in 0 as list length
+        return cls._hasher.pair_node(cls._hasher.zero_node(cls.contents_depth()), zero_node(0))  # mix-in 0 as list length
 
     @classmethod
     def type_repr(cls) -> str:
@@ -346,8 +346,8 @@ class Bitlist(BitsView):
         chunks, bitlen = deserialize_bits(stream, scope, with_delimiting_bit=True)
         if bitlen > cls.limit():
             raise Exception(f"bitlist too long: {bitlen}, delimiting bit is over limit ({cls.limit()})")
-        contents = subtree_fill_to_contents(chunks, cls.contents_depth())
-        backing = PairNode(contents, uint256(bitlen).get_backing())
+        contents = subtree_fill_to_contents(chunks, cls.contents_depth(), cls._hasher)
+        backing = cls._hasher.pair_node(contents, uint256(bitlen).get_backing())
         return cls.view_from_backing(backing)
 
     def serialize(self, stream: BinaryIO) -> int:
@@ -387,7 +387,7 @@ class Bitvector(BitsView, FixedByteLengthViewHelper):
                 raise Exception(f"incorrect bitvector input: {len(vals)} bits, vector length is: {veclen}")
             input_bits = list(map(bool, vals))
             input_nodes = pack_bits_to_chunks(input_bits)
-            kwargs['backing'] = subtree_fill_to_contents(input_nodes, cls.tree_depth())
+            kwargs['backing'] = subtree_fill_to_contents(input_nodes, cls.tree_depth(), cls._hasher)
         return super().__new__(cls, **kwargs)
 
     def __class_getitem__(cls, length) -> Type["Bitvector"]:
@@ -414,7 +414,7 @@ class Bitvector(BitsView, FixedByteLengthViewHelper):
 
     @classmethod
     def default_node(cls) -> Node:
-        return subtree_fill_to_length(zero_node(0), cls.tree_depth(), ((cls.vector_length() + 255) // 256))
+        return subtree_fill_to_length(zero_node(0), cls.tree_depth(), ((cls.vector_length() + 255) // 256), cls._hasher)
 
     @classmethod
     def type_repr(cls) -> str:
@@ -457,7 +457,7 @@ class Bitvector(BitsView, FixedByteLengthViewHelper):
         chunks, bitlen = deserialize_bits(stream, scope)
         if bitlen > cls.vector_length():
             raise Exception(f"bitvector too long: {bitlen}, last byte has bits over bit length ({cls.vector_length()})")
-        backing = subtree_fill_to_contents(chunks, cls.tree_depth())
+        backing = subtree_fill_to_contents(chunks, cls.tree_depth(), cls._hasher)
         return cls.view_from_backing(backing)
 
     def serialize(self, stream: BinaryIO) -> int:

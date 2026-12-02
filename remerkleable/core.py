@@ -5,7 +5,7 @@ from typing import Callable, Dict, List as PyList, Optional, Any, cast, List as 
 # noinspection PyUnresolvedReferences
 from typing import _ProtocolMeta  # type: ignore
 
-from remerkleable.tree import Node, Root, RootNode, zero_node, concat_gindices, Gindex
+from remerkleable.tree import Node, Root, RootNode, zero_node, concat_gindices, Gindex, Hasher
 from remerkleable.settings import ENDIANNESS
 from itertools import zip_longest
 from typing import Iterable, Tuple
@@ -234,6 +234,8 @@ class BackedView(View):
     _backing: Node
 
     __slots__ = '_hook', '_backing'
+
+    _hasher = Hasher.sha256
 
     @classmethod
     def view_from_backing(cls: Type[BackedV], node: Node, hook: Optional[ViewHook] = None) -> BackedV:

@@ -4,7 +4,7 @@ from textwrap import indent
 import io
 from remerkleable.core import View, BackedView, ViewHook, ObjType
 from remerkleable.basic import uint256
-from remerkleable.tree import Node, zero_node, Gindex, PairNode
+from remerkleable.tree import Node, zero_node, Gindex
 from remerkleable.tree import LEFT_GINDEX, RIGHT_GINDEX
 
 Options = Sequence[PyUnion[Type[View], None]]
@@ -39,7 +39,7 @@ class Union(BackedView):
             if selected_type is None:
                 if value is not None:
                     raise ValueError(f"selected None option, but value is not None: {value}")
-                selected_backing = zero_node(0)
+                selected_backing = cls._hasher.zero_node(0)
             else:
                 if type(value) is selected_type:  # not isinstance: a subclass may have more fields
                     selected_backing = value.get_backing()
@@ -53,11 +53,11 @@ class Union(BackedView):
                 raise ValueError(f"cannot default 'selector' arg to 0 with explicit 'value': {value}")
             selected_type = options[selector]
             if selected_type is None:
-                selected_backing = zero_node(0)
+                selected_backing = cls._hasher.zero_node(0)
             else:
                 selected_backing = selected_type.default_node()
 
-        backing = PairNode(
+        backing = cls._hasher.pair_node(
             left=selected_backing,
             right=uint256(selector).get_backing())
         return super().__new__(cls, backing=backing, hook=hook, **kwargs)
@@ -141,12 +141,12 @@ class Union(BackedView):
         if selected_type is None:
             if value is not None:
                 raise TypeError("When selecting None as type, the value must be none")
-            selected_node = zero_node(0)
+            selected_node = self.__class__._hasher.zero_node(0)
         elif type(value) is selected_type:
             selected_node = value.get_backing()
         else:
             selected_node = selected_type.coerce_view(value).get_backing()
-        self.set_backing(PairNode(
+        self.set_backing(self.__class__._hasher.pair_node(
             left=selected_node,
             right=uint256(selector).get_backing()))
 
@@ -205,10 +205,10 @@ class Union(BackedView):
         default_option = cls.options()[0]
         content_node: Node
         if default_option is None:
-            content_node = zero_node(0)
+            content_node = cls._hasher.zero_node(0)
         else:
             content_node = default_option.default_node()
-        return PairNode(content_node, zero_node(0))  # mix-in 0 as selector
+        return cls._hasher.pair_node(content_node, zero_node(0))  # mix-in 0 as selector
 
     @classmethod
     def is_fixed_byte_length(cls) -> bool:
