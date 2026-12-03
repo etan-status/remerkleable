@@ -150,6 +150,11 @@ def test_hash_keyword():
                  lambda: Bytes32(bytes(32), hash=Hasher.default)):
         with pytest.raises(TypeError, match='takes no other arguments'):
             call()
+    for composite in COMPOSITES:
+        for name in ('backing', 'hook', 'append_nodes', 'selector', 'value'):
+            for hasher in (Hasher.default, k):
+                with pytest.raises(TypeError, match='takes no other arguments'):
+                    composite(hash=hasher, **{name: 0})
 
 
 def with_hash(typ: Type[View], hasher: Hasher) -> Type[View]:
@@ -234,7 +239,14 @@ def test_hash_shapes():
 
         return Hasher(name, function, zeros, NewPairNode, NewRootNode)
 
-    sha3 = new_hasher('sha3', lambda a, b: Root(sha3_256(a + b).digest()), [ZERO_ROOT])
+    class Sha3:  # equal to every other Sha3, so unhashable: the rule is identity
+        def __eq__(self, other: object) -> bool:
+            return isinstance(other, Sha3)
+
+        def __call__(self, a: Root, b: Root) -> Root:
+            return Root(sha3_256(a + b).digest())
+
+    sha3, sha3b = (new_hasher(name, Sha3(), [ZERO_ROOT]) for name in ('sha3', 'sha3b'))
     k2 = new_hasher('k2', keccak256_merkle_hash, keccak256_zero_hashes)
     default2 = new_hasher('default2', merkle_hash, zero_hashes)
     # types are compatible only if they share the hash function, also where they never invoke it
@@ -243,7 +255,7 @@ def test_hash_shapes():
                 test_impl.SmallTestStruct, test_impl.ProgressiveSingleFieldContainerTestStruct,
                 List[List[uint8, 4], 2], Union[None, Pair], Vector[uint64, 4], Bitvector[256], ByteVector[32], Single):
         _ = CompatibleUnion({1: with_hash(typ, k), 2: with_hash(typ, k2)})
-        for one, other in permutations((typ, with_hash(typ, sha3), with_hash(typ, k)), 2):
+        for one, other in permutations((typ, with_hash(typ, sha3), with_hash(typ, sha3b), with_hash(typ, k)), 2):
             with pytest.raises(TypeError, match='compatible Merkleization'):
                 _ = CompatibleUnion({1: one, 2: other})
 

@@ -23,7 +23,7 @@ class Union(BackedView):
         The Union type parameters define the list of options.
         """
         if cls is Union and 'hash' in kwargs:
-            return hash_composite(cls, args, kwargs)
+            return hash_composite(cls, args, kwargs, selector, value, backing, hook)
         if backing is not None:
             if len(args) != 0:
                 raise Exception("cannot have both a backing and elements to init Union")

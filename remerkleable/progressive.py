@@ -88,7 +88,7 @@ class ProgressiveList(MonoSubtreeView):
 
     def __new__(cls, *args, backing: Optional[Node] = None, hook: Optional[ViewHook] = None, **kwargs):
         if kwargs and 'hash' in kwargs and cls in (ProgressiveList, ProgressiveByteList):
-            return hash_composite(cls, args, kwargs)
+            return hash_composite(cls, args, kwargs, backing, hook)
         if backing is not None:
             if len(args) != 0:
                 raise Exception('cannot have both a backing and elements to init ProgressiveList')

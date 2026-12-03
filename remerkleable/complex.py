@@ -5,7 +5,7 @@ from textwrap import indent
 from collections.abc import Sequence as ColSequence
 from itertools import chain
 import io
-from remerkleable.core import View, BackedView, BasicView, OFFSET_BYTE_LENGTH,\
+from remerkleable.core import View, BasicView, OFFSET_BYTE_LENGTH,\
     ViewHook, ObjType, ObjParseException, hash_composite, hash_keyword, hash_shape
 from remerkleable.basic import uint256, uint8, uint32
 from remerkleable.tree import Node, subtree_fill_to_length, subtree_fill_to_contents,\
@@ -177,11 +177,6 @@ class MonoSubtreeView(ColSequence, ComplexView):
 
         return create_readonly_iter(backing, tree_depth, length, elem_type, is_packed)
 
-    def check_backing(self):
-        for el in self:
-            if isinstance(el, BackedView):
-                el.check_backing()
-
     @classmethod
     def deserialize(cls: Type[M], stream: BinaryIO, scope: int) -> M:
         elem_cls = cls.element_cls()
@@ -335,7 +330,7 @@ class List(MonoSubtreeView):
 
     def __new__(cls, *args, backing: Optional[Node] = None, hook: Optional[ViewHook] = None, **kwargs):
         if cls is List and 'hash' in kwargs:
-            return hash_composite(cls, args, kwargs)
+            return hash_composite(cls, args, kwargs, backing, hook)
         if backing is not None:
             if len(args) != 0:
                 raise Exception("cannot have both a backing and elements to init List")
@@ -542,7 +537,7 @@ class Vector(MonoSubtreeView):
 
     def __new__(cls, *args, backing: Optional[Node] = None, hook: Optional[ViewHook] = None, **kwargs):
         if cls is Vector and 'hash' in kwargs:
-            return hash_composite(cls, args, kwargs)
+            return hash_composite(cls, args, kwargs, backing, hook)
         if backing is not None:
             if len(args) != 0:
                 raise Exception("cannot have both a backing and elements to init Vector")
@@ -753,11 +748,6 @@ class _ContainerBase(ComplexView):
     def fields(cls) -> Fields:  # base condition for the subclasses deriving the fields
         return {}
 
-    def check_backing(self):
-        for el in self:
-            if isinstance(el, BackedView):
-                el.check_backing()
-
 
 def get_field_val_repr(self: View, fkey: str, ftype: Type[View]) -> str:
     field_start = '  ' + fkey + ': ' + ftype.__name__ + ' = '
@@ -778,7 +768,7 @@ class Container(_ContainerBase):
     def __new__(cls, *args, backing: Optional[Node] = None, hook: Optional[ViewHook] = None,
                 append_nodes: Optional[PyList[Node]] = None, **kwargs):
         if cls is Container and 'hash' in kwargs:
-            return hash_composite(cls, args, kwargs)
+            return hash_composite(cls, args, kwargs, backing, hook, append_nodes)
         if len(args) > 0:
             raise Exception("use keyword arguments, positional arguments not supported")
         if backing is not None:
