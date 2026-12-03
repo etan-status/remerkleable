@@ -4,7 +4,7 @@ from types import GeneratorType
 from remerkleable.tree import Node, RootNode, Root, subtree_fill_to_contents, get_depth, to_gindex, \
     subtree_fill_to_length, Gindex, Hasher
 from remerkleable.core import View, ViewHook, zero_node, FixedByteLengthViewHelper, pack_bytes_to_chunks, ObjType, \
-    ObjParseException
+    ObjParseException, hash_composite, hash_keyword, hash_shape
 from remerkleable.basic import byte, uint256
 
 
@@ -79,6 +79,12 @@ BV = TypeVar('BV', bound="ByteVector")
 
 class ByteVector(RawBytesView, FixedByteLengthViewHelper, View):
     def __new__(cls, *args, **kwargs):
+        if kwargs and 'hash' in kwargs:
+            if cls is ByteVector:
+                return hash_composite(cls, args, kwargs)
+            if cls in _aliases:  # BytesN(hash=...) is ByteVector(hash=...)[N]
+                composite = hash_composite(ByteVector, args, kwargs)
+                return cls if composite is ByteVector else composite[cls.vector_length()]
         byte_len = cls.vector_length()
         out = super().__new__(cls, *args, **kwargs)
         if len(out) != byte_len:
@@ -88,8 +94,11 @@ class ByteVector(RawBytesView, FixedByteLengthViewHelper, View):
     def __class_getitem__(cls, length) -> Type["ByteVector"]:
         chunk_count = (length + 31) // 32
         tree_depth = get_depth(chunk_count)
+        hasher = cls._hasher
 
         class SpecialByteVectorView(ByteVector):
+            _hasher = hasher
+
             @classmethod
             def default_node(cls) -> Node:
                 return subtree_fill_to_length(zero_node(0), tree_depth, chunk_count, cls._hasher)
@@ -114,12 +123,12 @@ class ByteVector(RawBytesView, FixedByteLengthViewHelper, View):
 
     @classmethod
     def type_repr(cls) -> str:
-        return f"ByteVector[{cls.vector_length()}]"
+        return f"ByteVector{hash_keyword(cls._hasher)}[{cls.vector_length()}]"
 
     @classmethod
     @lru_cache(maxsize=None)
     def type_tree_shape(cls) -> Any:
-        return (f"v{cls.vector_length()}", byte.type_tree_shape())
+        return hash_shape(cls._hasher, (f"v{cls.vector_length()}", byte.type_tree_shape()))
 
     @classmethod
     def view_from_backing(cls: Type[BV], node: Node, hook: Optional[ViewHook] = None) -> BV:
@@ -165,6 +174,7 @@ Bytes8 = ByteVector[8]  # type: ignore
 Bytes32 = ByteVector[32]  # type: ignore
 Bytes48 = ByteVector[48]  # type: ignore
 Bytes96 = ByteVector[96]  # type: ignore
+_aliases = (Bytes1, Bytes4, Bytes8, Bytes32, Bytes48, Bytes96)
 
 
 BL = TypeVar('BL', bound="ByteList")
@@ -174,6 +184,8 @@ class ByteList(RawBytesView, FixedByteLengthViewHelper, View):
     __slots__ = ()
 
     def __new__(cls, *args, **kwargs):
+        if cls is ByteList and 'hash' in kwargs:
+            return hash_composite(cls, args, kwargs)
         byte_limit = cls.limit()
         out = super().__new__(cls, *args, **kwargs)
         if len(out) > byte_limit:
@@ -183,8 +195,11 @@ class ByteList(RawBytesView, FixedByteLengthViewHelper, View):
     def __class_getitem__(cls, limit) -> Type["ByteList"]:
         chunk_count = (limit + 31) // 32
         contents_depth = get_depth(chunk_count)
+        hasher = cls._hasher
 
         class SpecialByteListView(ByteList):
+            _hasher = hasher
+
             @classmethod
             def contents_depth(cls) -> int:
                 return contents_depth
@@ -205,12 +220,12 @@ class ByteList(RawBytesView, FixedByteLengthViewHelper, View):
 
     @classmethod
     def type_repr(cls) -> str:
-        return f"ByteList[{cls.limit()}]"
+        return f"ByteList{hash_keyword(cls._hasher)}[{cls.limit()}]"
 
     @classmethod
     @lru_cache(maxsize=None)
     def type_tree_shape(cls) -> Any:
-        return (f"l{cls.limit()}", byte.type_tree_shape())
+        return hash_shape(cls._hasher, (f"l{cls.limit()}", byte.type_tree_shape()))
 
     @classmethod
     def view_from_backing(cls: Type[BL], node: Node, hook: Optional[ViewHook] = None) -> BL:

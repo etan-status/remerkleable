@@ -13,7 +13,7 @@ import io
 from remerkleable.basic import boolean, byte, uint8, uint256
 from remerkleable.bitfields import BitsView, Bitvector, append_bit, deserialize_bits, pop_bit, serialize_bits
 from remerkleable.core import BackedView, BasicView, ObjParseException, ObjType, View, ViewHook, ViewMeta, \
-    OFFSET_BYTE_LENGTH, pack_bits_to_chunks
+    OFFSET_BYTE_LENGTH, pack_bits_to_chunks, hash_composite, hash_keyword, hash_shape
 from remerkleable.complex import Container, Fields, MonoSubtreeView, \
     append_view, create_readonly_iter, get_field_val_repr, pop_and_summarize
 from remerkleable.readonly_iters import BitfieldIter, NodeIter
@@ -87,6 +87,8 @@ class ProgressiveList(MonoSubtreeView):
     __slots__ = ()
 
     def __new__(cls, *args, backing: Optional[Node] = None, hook: Optional[ViewHook] = None, **kwargs):
+        if kwargs and 'hash' in kwargs and cls in (ProgressiveList, ProgressiveByteList):
+            return hash_composite(cls, args, kwargs, backing, hook)
         if backing is not None:
             if len(args) != 0:
                 raise Exception('cannot have both a backing and elements to init ProgressiveList')
@@ -121,8 +123,11 @@ class ProgressiveList(MonoSubtreeView):
 
     def __class_getitem__(cls, element_type: Type[View]) -> Type['ProgressiveList']:
         packed = isinstance(element_type, BasicView)
+        hasher = cls._hasher
 
         class ProgressiveListView(ProgressiveList):
+            _hasher = hasher
+
             @classmethod
             def is_packed(cls) -> bool:
                 return packed
@@ -232,12 +237,12 @@ class ProgressiveList(MonoSubtreeView):
 
     @classmethod
     def type_repr(cls) -> str:
-        return f'ProgressiveList[{cls.element_cls().__name__}]'
+        return f'ProgressiveList{hash_keyword(cls._hasher)}[{cls.element_cls().__name__}]'
 
     @classmethod
     @lru_cache(maxsize=None)
     def type_tree_shape(cls) -> Any:
-        return ('l', cls.element_cls().type_tree_shape())
+        return hash_shape(cls._hasher, ('l', cls.element_cls().type_tree_shape()))
 
     @classmethod
     def is_valid_count(cls, count: int) -> bool:
@@ -293,6 +298,8 @@ class ProgressiveBitlist(BitsView):
     __slots__ = ()
 
     def __new__(cls, *args, **kwargs):
+        if 'hash' in kwargs and cls is ProgressiveBitlist:
+            return hash_composite(cls, args, kwargs)
         vals = list(args)
         if len(vals) > 0:
             if len(vals) == 1 and isinstance(vals[0], Iterable):
@@ -320,12 +327,12 @@ class ProgressiveBitlist(BitsView):
 
     @classmethod
     def type_repr(cls) -> str:
-        return f'ProgressiveBitlist'
+        return f'ProgressiveBitlist{hash_keyword(cls._hasher)}'
 
     @classmethod
     @lru_cache(maxsize=None)
     def type_tree_shape(cls) -> Any:
-        return 'l'
+        return hash_shape(cls._hasher, 'l')
 
     @classmethod
     def is_fixed_byte_length(cls) -> bool:
@@ -460,7 +467,7 @@ class ProgressiveContainer(Container):
             raise TypeError(f'`active_fields` missing: `{cls.__name__}(ProgressiveContainer)`')
         cls._active_fields = kwargs.pop('_active_fields')
 
-    def __new__(cls, active_fields: Sequence[Literal[0, 1]]):
+    def __new__(cls, active_fields: Sequence[Literal[0, 1]], hash: Hasher = Hasher.default):
         class ProgressiveContainerMeta(ViewMeta):
             active_fields: Sequence[Literal[0, 1]] = []
 
@@ -470,6 +477,8 @@ class ProgressiveContainer(Container):
         ProgressiveContainerMeta.active_fields = active_fields
 
         class ProgressiveContainerView(ProgressiveContainer, metaclass=ProgressiveContainerMeta):
+            _hasher = hash
+
             def __init_subclass__(cls, **kwargs):
                 if not all(x in (0, 1) for x in active_fields):
                     raise TypeError(
@@ -598,13 +607,15 @@ class ProgressiveContainer(Container):
     @classmethod
     def type_repr(cls) -> str:
         active_fields = cls._active_fields
-        return f'{cls.__name__}(ProgressiveContainer(active_fields={active_fields})):\n' + '\n'.join(
+        keyword = '' if cls._hasher is Hasher.default else f', hash={cls._hasher!r}'
+        return f'{cls.__name__}(ProgressiveContainer(active_fields={active_fields}{keyword})):\n' + '\n'.join(
             f'    {fkey}: {ftype}' for fkey, ftype in cls.fields().items())
 
     @classmethod
     @lru_cache(maxsize=None)
     def type_tree_shape(cls) -> Any:
-        return tuple((cls._field_indices[fkey], fkey, ftype.type_tree_shape()) for fkey, ftype in cls.fields().items())
+        return hash_shape(cls._hasher, tuple(
+            (cls._field_indices[fkey], fkey, ftype.type_tree_shape()) for fkey, ftype in cls.fields().items()))
 
     @classmethod
     def navigate_type(cls, key: Any) -> Type[View]:
@@ -707,7 +718,7 @@ class CompatibleUnion(BackedView):
         cls._union_options = kwargs.pop('_union_options')
         _ = cls.type_tree_shape()  # Check compatibility across type options
 
-    def __new__(cls, union_options: Dict[int, Type[View]]):
+    def __new__(cls, union_options: Dict[int, Type[View]], hash: Hasher = Hasher.default):
         if not all(1 <= selector <= 127 for selector in union_options):
             raise TypeError(
                 f'Type options invalid: '
@@ -731,6 +742,8 @@ class CompatibleUnion(BackedView):
         CompatibleUnionMeta.union_options = {uint8(selector): typ for selector, typ in union_options.items()}
 
         class CompatibleUnionView(CompatibleUnion, metaclass=CompatibleUnionMeta):
+            _hasher = hash
+
             def __new__(cls, selector: Optional[int] = None, data: Optional[Union[View, Any]] = None, *,
                         backing: Optional[Node] = None, hook: Optional[ViewHook] = None, **kwargs):
                 if backing is not None:
@@ -800,13 +813,16 @@ class CompatibleUnion(BackedView):
 
     @classmethod
     def type_repr(cls) -> str:
+        keyword = '' if cls._hasher is Hasher.default else f', hash={cls._hasher!r}'
         return 'CompatibleUnion({\n' + ',\n'.join(
-            [indent(f'{selector}: {typ.type_repr()}', '    ') for selector, typ in cls.options().items()]) + '})'
+            [indent(f'{selector}: {typ.type_repr()}', '    ') for selector, typ in cls.options().items()]
+        ) + '}' + keyword + ')'
 
     @classmethod
     @lru_cache(maxsize=None)
     def type_tree_shape(cls) -> Any:
-        return ('u', merge_shapes(frozenset({option.type_tree_shape() for option in cls.options().values()})))
+        return hash_shape(cls._hasher, (
+            'u', merge_shapes(frozenset({option.type_tree_shape() for option in cls.options().values()}))))
 
     @classmethod
     def is_packed(cls) -> bool:

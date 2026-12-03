@@ -5,8 +5,8 @@ from textwrap import indent
 from collections.abc import Sequence as ColSequence
 from itertools import chain
 import io
-from remerkleable.core import View, BackedView, BasicView, OFFSET_BYTE_LENGTH,\
-    ViewHook, ObjType, ObjParseException
+from remerkleable.core import View, BasicView, OFFSET_BYTE_LENGTH,\
+    ViewHook, ObjType, ObjParseException, hash_composite, hash_keyword, hash_shape
 from remerkleable.basic import uint256, uint8, uint32
 from remerkleable.tree import Node, subtree_fill_to_length, subtree_fill_to_contents,\
     zero_node, Gindex, to_gindex, NavigationError, get_depth, RIGHT_GINDEX
@@ -177,11 +177,6 @@ class MonoSubtreeView(ColSequence, ComplexView):
 
         return create_readonly_iter(backing, tree_depth, length, elem_type, is_packed)
 
-    def check_backing(self):
-        for el in self:
-            if isinstance(el, BackedView):
-                el.check_backing()
-
     @classmethod
     def deserialize(cls: Type[M], stream: BinaryIO, scope: int) -> M:
         elem_cls = cls.element_cls()
@@ -334,6 +329,8 @@ class List(MonoSubtreeView):
     __slots__ = ()
 
     def __new__(cls, *args, backing: Optional[Node] = None, hook: Optional[ViewHook] = None, **kwargs):
+        if cls is List and 'hash' in kwargs:
+            return hash_composite(cls, args, kwargs, backing, hook)
         if backing is not None:
             if len(args) != 0:
                 raise Exception("cannot have both a backing and elements to init List")
@@ -377,8 +374,11 @@ class List(MonoSubtreeView):
             packed = True
         else:
             contents_depth = get_depth(limit)
+        hasher = cls._hasher
 
         class SpecialListView(List):
+            _hasher = hasher
+
             @classmethod
             def is_packed(cls) -> bool:
                 return packed
@@ -461,12 +461,12 @@ class List(MonoSubtreeView):
 
     @classmethod
     def type_repr(cls) -> str:
-        return f"List[{cls.element_cls().__name__}, {cls.limit()}]"
+        return f"List{hash_keyword(cls._hasher)}[{cls.element_cls().__name__}, {cls.limit()}]"
 
     @classmethod
     @lru_cache(maxsize=None)
     def type_tree_shape(cls) -> Any:
-        return (f"l{cls.limit()}", cls.element_cls().type_tree_shape())
+        return hash_shape(cls._hasher, (f"l{cls.limit()}", cls.element_cls().type_tree_shape()))
 
     @classmethod
     def is_packed(cls) -> bool:
@@ -536,6 +536,8 @@ class Vector(MonoSubtreeView):
     __slots__ = ()
 
     def __new__(cls, *args, backing: Optional[Node] = None, hook: Optional[ViewHook] = None, **kwargs):
+        if cls is Vector and 'hash' in kwargs:
+            return hash_composite(cls, args, kwargs, backing, hook)
         if backing is not None:
             if len(args) != 0:
                 raise Exception("cannot have both a backing and elements to init Vector")
@@ -581,8 +583,11 @@ class Vector(MonoSubtreeView):
             packed = True
         else:
             tree_depth = get_depth(length)
+        hasher = cls._hasher
 
         class SpecialVectorView(Vector):
+            _hasher = hasher
+
             @classmethod
             def is_packed(cls) -> bool:
                 return packed
@@ -649,12 +654,12 @@ class Vector(MonoSubtreeView):
 
     @classmethod
     def type_repr(cls) -> str:
-        return f"Vector[{cls.element_cls().__name__}, {cls.vector_length()}]"
+        return f"Vector{hash_keyword(cls._hasher)}[{cls.element_cls().__name__}, {cls.vector_length()}]"
 
     @classmethod
     @lru_cache(maxsize=None)
     def type_tree_shape(cls) -> Any:
-        return (f"v{cls.vector_length()}", cls.element_cls().type_tree_shape())
+        return hash_shape(cls._hasher, (f"v{cls.vector_length()}", cls.element_cls().type_tree_shape()))
 
     @classmethod
     def vector_length(cls) -> int:
@@ -743,11 +748,6 @@ class _ContainerBase(ComplexView):
     def fields(cls) -> Fields:  # base condition for the subclasses deriving the fields
         return {}
 
-    def check_backing(self):
-        for el in self:
-            if isinstance(el, BackedView):
-                el.check_backing()
-
 
 def get_field_val_repr(self: View, fkey: str, ftype: Type[View]) -> str:
     field_start = '  ' + fkey + ': ' + ftype.__name__ + ' = '
@@ -767,6 +767,8 @@ class Container(_ContainerBase):
 
     def __new__(cls, *args, backing: Optional[Node] = None, hook: Optional[ViewHook] = None,
                 append_nodes: Optional[PyList[Node]] = None, **kwargs):
+        if cls is Container and 'hash' in kwargs:
+            return hash_composite(cls, args, kwargs, backing, hook, append_nodes)
         if len(args) > 0:
             raise Exception("use keyword arguments, positional arguments not supported")
         if backing is not None:
@@ -800,7 +802,7 @@ class Container(_ContainerBase):
     def __init_subclass__(cls, *args, **kwargs):
         super().__init_subclass__(*args, **kwargs)
         cls._field_indices = {fkey: i for i, fkey in enumerate(cls.fields())}
-        if len(cls._field_indices) == 0:
+        if len(cls._field_indices) == 0 and '_hasher' not in cls.__dict__:  # Container(hash=...) has no fields
             raise Exception(f"Container {cls.__name__} must have at least one field!")
 
     @classmethod
@@ -905,13 +907,13 @@ class Container(_ContainerBase):
 
     @classmethod
     def type_repr(cls) -> str:
-        return f"{cls.__name__}(Container):\n" + '\n'.join(
+        return f"{cls.__name__}(Container{hash_keyword(cls._hasher)}):\n" + '\n'.join(
             ('    ' + fkey + ': ' + ftype.__name__) for fkey, ftype in cls.fields().items())
 
     @classmethod
     @lru_cache(maxsize=None)
     def type_tree_shape(cls) -> Any:
-        return tuple((fkey, ftype.type_tree_shape()) for fkey, ftype in cls.fields().items())
+        return hash_shape(cls._hasher, tuple((fkey, ftype.type_tree_shape()) for fkey, ftype in cls.fields().items()))
 
     def __iter__(self):
         tree_depth = self.tree_depth()

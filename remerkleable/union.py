@@ -2,7 +2,7 @@ from typing import cast, Sequence, Any, BinaryIO, Optional, TypeVar, Type, Union
 from functools import lru_cache
 from textwrap import indent
 import io
-from remerkleable.core import View, BackedView, ViewHook, ObjType
+from remerkleable.core import View, BackedView, ViewHook, ObjType, hash_composite, hash_keyword, hash_shape
 from remerkleable.basic import uint256
 from remerkleable.tree import Node, zero_node, Gindex
 from remerkleable.tree import LEFT_GINDEX, RIGHT_GINDEX
@@ -22,6 +22,8 @@ class Union(BackedView):
         a Union[uint32, Bitvector, uint64] to wrap an instance of the uint64 in the union type.
         The Union type parameters define the list of options.
         """
+        if cls is Union and 'hash' in kwargs:
+            return hash_composite(cls, args, kwargs, selector, value, backing, hook)
         if backing is not None:
             if len(args) != 0:
                 raise Exception("cannot have both a backing and elements to init Union")
@@ -83,8 +85,11 @@ class Union(BackedView):
 
         if union_options_list[0] is None and len(union_options_list) < 2:
             raise TypeError("Union with a None option must have at least 2 options")
+        hasher = cls._hasher
 
         class SpecialUnionView(Union):
+            _hasher = hasher
+
             @classmethod
             def options(cls) -> Options:
                 return union_options_list
@@ -163,7 +168,7 @@ class Union(BackedView):
                 return 'None'
             else:
                 return x.type_repr()
-        return f"Union[{', '.join(map(repr_option, cls.options()))}]"
+        return f"Union{hash_keyword(cls._hasher)}[{', '.join(map(repr_option, cls.options()))}]"
 
     @classmethod
     def is_packed(cls) -> bool:
@@ -194,7 +199,8 @@ class Union(BackedView):
     @classmethod
     @lru_cache(maxsize=None)
     def type_tree_shape(cls) -> Any:
-        return f"u{tuple(0 if option is None else option.type_tree_shape() for option in cls.options())}"
+        shape = f"u{tuple(0 if option is None else option.type_tree_shape() for option in cls.options())}"
+        return hash_shape(cls._hasher, shape)
 
     @classmethod
     def coerce_view(cls: Type[V], v: Any) -> V:

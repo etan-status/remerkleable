@@ -3,7 +3,7 @@ from typing import cast, BinaryIO, List as PyList, Any, Tuple, TypeVar, Type
 from collections.abc import Iterable, Sequence as ColSequence
 import io
 from remerkleable.core import BackedView, FixedByteLengthViewHelper, \
-    pack_bits_to_chunks, View, ObjType, ObjParseException
+    pack_bits_to_chunks, View, ObjType, ObjParseException, hash_composite, hash_keyword, hash_shape
 from remerkleable.tree import Node, zero_node, Gindex, to_gindex, Link, RootNode, NavigationError,\
     Root, subtree_fill_to_contents, subtree_fill_to_length, get_depth
 from remerkleable.basic import boolean, uint256
@@ -220,6 +220,8 @@ class Bitlist(BitsView):
     __slots__ = ()
 
     def __new__(cls, *args, **kwargs):
+        if cls is Bitlist and 'hash' in kwargs:
+            return hash_composite(cls, args, kwargs)
         vals = list(args)
         if len(vals) > 0:
             if len(vals) == 1 and isinstance(vals[0], Iterable):
@@ -234,7 +236,11 @@ class Bitlist(BitsView):
         return super().__new__(cls, **kwargs)
 
     def __class_getitem__(cls, limit) -> Type["Bitlist"]:
+        hasher = cls._hasher
+
         class SpecialBitlistView(Bitlist):
+            _hasher = hasher
+
             @classmethod
             def limit(cls) -> int:
                 return limit
@@ -262,12 +268,12 @@ class Bitlist(BitsView):
 
     @classmethod
     def type_repr(cls) -> str:
-        return f"Bitlist[{cls.limit()}]"
+        return f"Bitlist{hash_keyword(cls._hasher)}[{cls.limit()}]"
 
     @classmethod
     @lru_cache(maxsize=None)
     def type_tree_shape(cls) -> Any:
-        return f"l{cls.limit()}"
+        return hash_shape(cls._hasher, f"l{cls.limit()}")
 
     @classmethod
     def is_fixed_byte_length(cls) -> bool:
@@ -378,6 +384,8 @@ class Bitvector(BitsView, FixedByteLengthViewHelper):
     __slots__ = ()
 
     def __new__(cls, *args, **kwargs):
+        if cls is Bitvector and 'hash' in kwargs:
+            return hash_composite(cls, args, kwargs)
         vals = list(args)
         if len(vals) > 0:
             if len(vals) == 1 and isinstance(vals[0], Iterable):
@@ -393,8 +401,11 @@ class Bitvector(BitsView, FixedByteLengthViewHelper):
     def __class_getitem__(cls, length) -> Type["Bitvector"]:
         if length <= 0:
             raise Exception(f"invalid bitvector length: {length}")
+        hasher = cls._hasher
 
         class SpecialBitvectorView(Bitvector):
+            _hasher = hasher
+
             @classmethod
             def vector_length(cls) -> int:
                 return length
@@ -418,12 +429,12 @@ class Bitvector(BitsView, FixedByteLengthViewHelper):
 
     @classmethod
     def type_repr(cls) -> str:
-        return f"Bitvector[{cls.vector_length()}]"
+        return f"Bitvector{hash_keyword(cls._hasher)}[{cls.vector_length()}]"
 
     @classmethod
     @lru_cache(maxsize=None)
     def type_tree_shape(cls) -> Any:
-        return f"v{cls.vector_length()}"
+        return hash_shape(cls._hasher, f"v{cls.vector_length()}")
 
     @classmethod
     def type_byte_length(cls) -> int:

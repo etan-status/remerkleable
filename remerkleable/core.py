@@ -87,6 +87,28 @@ HV = TypeVar('HV', bound="View")
 ViewHook = Callable[[HV], None]
 
 
+def hash_composite(composite: Any, args: Tuple[Any, ...], kwargs: Dict[str, Any], *named: Any) -> Any:
+    hasher = kwargs.pop('hash')
+    if len(args) != 0 or len(kwargs) != 0 or any(arg is not None for arg in named):
+        raise TypeError(f"{composite.__name__}(hash=...) takes no other arguments")
+    return composite if hasher is composite._hasher else bound_composite(composite, hasher)
+
+
+@lru_cache(maxsize=None)
+def bound_composite(composite: Any, hasher: Hasher) -> Any:
+    return type(composite)(composite.__name__ + hash_keyword(hasher), (composite,),
+                           {'__module__': composite.__module__, '_hasher': hasher})
+
+
+def hash_keyword(hasher: Hasher) -> str:
+    return '' if hasher is Hasher.default else f"(hash={hasher!r})"
+
+
+def hash_shape(hasher: Hasher, shape: Any) -> Any:
+    # types are compatible only if they share the hash function
+    return shape if hasher.merkle_hash is Hasher.default.merkle_hash else (id(hasher.merkle_hash), shape)
+
+
 @runtime_checkable
 class View(Protocol, metaclass=ViewMeta):
     # __slots__ = ()  # disabled, mypy bug
@@ -257,18 +279,6 @@ class BackedView(View):
         # Propagate up the change if the view is hooked to a super view
         if self._hook is not None:
             self._hook(self)
-
-    def check_backing(self):
-        pass
-
-    @classmethod
-    def from_base(cls: Type[BackedV], value) -> BackedV:
-        res = cls(backing=value.get_backing())
-        res.check_backing()
-        return res
-
-    def to_base(self, cls: Type[BackedV]) -> BackedV:
-        return cls(backing=self.get_backing())
 
 
 BV = TypeVar('BV', bound="BasicView")
