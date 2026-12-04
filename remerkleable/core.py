@@ -109,6 +109,49 @@ def hash_shape(hasher: Hasher, shape: Any) -> Any:
     return shape if hasher.merkle_hash is Hasher.default.merkle_hash else (id(hasher.merkle_hash), shape)
 
 
+def type_children(typ: Any) -> Any:
+    if hasattr(typ, 'fields'):
+        return typ.fields().items()
+    if hasattr(typ, 'options'):
+        options = typ.options()
+        return [(f"option[{k}]", t) for k, t in (options.items() if isinstance(options, dict) else enumerate(options))]
+    return (('[]', typ.element_cls()),) if hasattr(typ, 'element_cls') else ()
+
+
+def hash_funcs(typ: Any) -> Any:
+    # getattr would find a base class's value, and an lru_cache would keep the class alive
+    try:
+        return typ.__dict__['_hash_funcs']
+    except KeyError:
+        pass
+    hasher = getattr(typ, '_hasher', None)
+    funcs = None if hasher is None else (
+        id(hasher.merkle_hash), tuple(None if child is None else hash_funcs(child) for _, child in type_children(typ)))
+    typ._hash_funcs = funcs
+    return funcs
+
+
+def same_hash_funcs(view_type: Any, typ: Any) -> bool:
+    return hash_funcs(view_type) == hash_funcs(typ)
+
+
+def assert_single_hash_func(typ: Any, hasher: Hasher) -> None:
+    found: PyList[str] = []
+
+    def walk(t: Any, path: str) -> None:
+        h = getattr(t, '_hasher', None)
+        if h is not None and h.merkle_hash is not hasher.merkle_hash:
+            found.append(f"{path or 'the type itself'} ({h!r})")
+        for name, child in type_children(t):
+            if child is not None:
+                walk(child, f"{path}.{name}" if path and name != '[]' else path + name)
+
+    walk(typ, '')
+    if len(found) > 0:
+        listed = ', '.join(found[:8]) + (f", and {len(found) - 8} more" if len(found) > 8 else '')
+        raise TypeError(f"{typ.__name__} is not Merkleized with {hasher!r} throughout: {listed}")
+
+
 @runtime_checkable
 class View(Protocol, metaclass=ViewMeta):
     # __slots__ = ()  # disabled, mypy bug

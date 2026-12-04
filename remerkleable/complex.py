@@ -1,15 +1,17 @@
 from functools import lru_cache
-from typing import Iterator, NamedTuple, cast, List as PyList, Dict, Any, BinaryIO, Optional, TypeVar, Type
+from typing import Iterator, NamedTuple, cast, List as PyList, Dict, Any, BinaryIO, Optional, TypeVar, Type, Callable
 from types import GeneratorType
 from textwrap import indent
 from collections.abc import Sequence as ColSequence
 from itertools import chain
 import io
-from remerkleable.core import View, BasicView, OFFSET_BYTE_LENGTH,\
-    ViewHook, ObjType, ObjParseException, hash_composite, hash_keyword, hash_shape
+from remerkleable.core import View, BasicView, OFFSET_BYTE_LENGTH, ViewHook, \
+    ObjType, ObjParseException, hash_composite, hash_keyword, hash_shape, hash_funcs, same_hash_funcs, type_children
 from remerkleable.basic import uint256, uint8, uint32
-from remerkleable.tree import Node, subtree_fill_to_length, subtree_fill_to_contents,\
-    zero_node, Gindex, to_gindex, NavigationError, get_depth, RIGHT_GINDEX
+from remerkleable.bitfields import Bitlist, Bitvector
+from remerkleable.byte_arrays import ByteList, ByteVector
+from remerkleable.tree import Node, subtree_fill_to_length, subtree_fill_to_contents, \
+    zero_node, Gindex, to_gindex, NavigationError, get_depth, RIGHT_GINDEX, Hasher
 from remerkleable.subtree import SubtreeView
 from remerkleable.readonly_iters import PackedIter, ComplexElemIter, ComplexFreshElemIter, ContainerElemIter
 
@@ -98,6 +100,101 @@ def pop_and_summarize(backing: Node, tree_depth: int, i: int, elem_type: Type[Vi
 
     return next_backing
 
+
+def rehash_shape(typ: Any) -> Any:
+    # getattr would find a base class's value, and an lru_cache would keep the class alive
+    try:
+        return typ.__dict__['_rehash_shape']
+    except KeyError:
+        pass
+    shape: Any = None
+    mro = typ.__mro__  # performance trick, issubclass is slow with many view classes
+    if BasicView in mro:
+        shape = typ.type_tree_shape()
+    elif Container in mro and not hasattr(typ, 'active_fields'):
+        fields = tuple((fkey, rehash_shape(ftyp)) for fkey, ftyp in typ.fields().items())
+        if all(fshape is not None for _, fshape in fields):
+            shape = ('container', fields)
+    elif List in mro or Vector in mro:
+        elem_shape = rehash_shape(typ.element_cls())
+        if elem_shape is not None:
+            shape = ('list', typ.limit(), elem_shape) if List in mro else ('vector', typ.vector_length(), elem_shape)
+    elif ByteList in mro or Bitlist in mro:
+        shape = ('bytelist' if ByteList in mro else 'bitlist', typ.limit())
+    elif ByteVector in mro or Bitvector in mro:
+        shape = ('bytevector' if ByteVector in mro else 'bitvector', typ.vector_length())
+    typ._rehash_shape = shape
+    return shape
+
+
+def invoked_hash_funcs(typ: Any) -> Any:
+    # getattr would find a base class's value, and an lru_cache would keep the class alive
+    try:
+        return typ.__dict__['_invoked_hash_funcs']
+    except KeyError:
+        pass
+    funcs = hash_funcs(typ)
+    if funcs is not None:
+        funcs = (funcs[0] if typ.tree_depth() > 0 else None,
+                 tuple(invoked_hash_funcs(child) for _, child in type_children(typ)))
+    typ._invoked_hash_funcs = funcs
+    return funcs
+
+
+def rehash_contents(hasher: Hasher, node: Node, depth: int, count: int, leaf: Optional[Callable[[int, Node], Node]]) -> Node:
+    def rehash_node(node: Node, depth: int, index: int) -> Node:
+        if index >= count:
+            return hasher.zero_node(depth)
+        if depth == 0:
+            return node if leaf is None else leaf(index, node)
+        left, right = node.get_left(), node.get_right()
+        next_left = rehash_node(left, depth - 1, index)
+        next_right = rehash_node(right, depth - 1, index + (1 << (depth - 1)))
+        if next_left is left and next_right is right and type(node) is hasher.pair_node:
+            return node
+        return hasher.pair_node(next_left, next_right)
+    return rehash_node(node, depth, 0)
+
+
+def rehash(typ: Any, source: Any, node: Node) -> Node:
+    if invoked_hash_funcs(typ) == invoked_hash_funcs(source):
+        return node
+    hasher, mro = typ._hasher, typ.__mro__  # performance trick, issubclass is slow with many view classes
+    if Container in mro:
+        ftypes, source_ftypes = list(typ.fields().values()), list(source.fields().values())
+        return rehash_contents(hasher, node, typ.tree_depth(), len(ftypes),
+                               lambda i, fnode: rehash(ftypes[i], source_ftypes[i], fnode))
+    if ByteVector in mro or Bitvector in mro or (Vector in mro and typ.is_packed()):
+        return rehash_contents(hasher, node, typ.tree_depth(), (typ.type_byte_length() + 31) // 32, None)
+    if Vector in mro:
+        elem_cls, source_elem_cls = typ.element_cls(), source.element_cls()
+        return rehash_contents(hasher, node, typ.tree_depth(), typ.vector_length(),
+                               lambda i, elem_node: rehash(elem_cls, source_elem_cls, elem_node))
+    length = int(cast(uint256, uint256.view_from_backing(node=node.get_right(), hook=None)))
+    leaf: Optional[Callable[[int, Node], Node]] = None
+    if ByteList in mro:
+        count = (length + 31) // 32
+    elif Bitlist in mro:
+        count = (length + 255) // 256
+    elif typ.is_packed():
+        count = (length * typ.element_cls().type_byte_length() + 31) // 32
+    else:
+        elem_cls, source_elem_cls = typ.element_cls(), source.element_cls()
+        count, leaf = length, (lambda i, elem_node: rehash(elem_cls, source_elem_cls, elem_node))
+    contents = rehash_contents(hasher, node.get_left(), typ.contents_depth(), count, leaf)
+    return hasher.pair_node(contents, node.get_right())
+
+
+def rehashed(typ: Any, v: Any) -> Optional[Node]:
+    source = type(v)
+    mro = source.__mro__  # performance trick, issubclass is slow with many view classes
+    if ComplexView in mro and not same_hash_funcs(source, typ):
+        shape = rehash_shape(typ)
+        if shape is not None and shape == rehash_shape(source):
+            return rehash(typ, source, v.get_backing())
+    return None
+
+
 class ComplexView(SubtreeView):
     __slots__ = ()
 
@@ -126,6 +223,9 @@ class MonoSubtreeView(ColSequence, ComplexView):
 
     @classmethod
     def coerce_view(cls: Type[M], v: Any) -> M:
+        node = rehashed(cls, v)
+        if node is not None:
+            return cls.view_from_backing(node)
         return cls(list(v))
 
     @classmethod
@@ -354,8 +454,12 @@ class List(MonoSubtreeView):
             if len(vals) > limit:
                 raise Exception(f"too many list inputs: {len(vals)}, limit is: {limit}")
             input_views = []
+            same_hash_func_types = {elem_cls}
             for el in vals:
-                if isinstance(el, View):
+                if type(el) in same_hash_func_types:
+                    input_views.append(el)
+                elif isinstance(el, View) and same_hash_funcs(type(el), elem_cls):
+                    same_hash_func_types.add(type(el))
                     input_views.append(el)
                 else:
                     input_views.append(elem_cls.coerce_view(el))
@@ -419,7 +523,7 @@ class List(MonoSubtreeView):
         tree_depth = self.__class__.tree_depth()
         elem_type: Type[View] = self.__class__.element_cls()
         is_packed = self.__class__.is_packed()
-        if not isinstance(v, elem_type):
+        if type(v) is not elem_type and not (isinstance(v, elem_type) and same_hash_funcs(type(v), elem_type)):
             v = elem_type.coerce_view(v)
         next_backing = append_view(self.get_backing(), tree_depth, i, v, elem_type, is_packed)
 
@@ -561,8 +665,12 @@ class Vector(MonoSubtreeView):
             if len(vals) != vector_length:
                 raise Exception(f"invalid inputs length: {len(vals)}, vector length is: {vector_length}")
             input_views = []
+            same_hash_func_types = {elem_cls}
             for el in vals:
-                if isinstance(el, View):
+                if type(el) in same_hash_func_types:
+                    input_views.append(el)
+                elif isinstance(el, View) and same_hash_funcs(type(el), elem_cls):
+                    same_hash_func_types.add(type(el))
                     input_views.append(el)
                 else:
                     input_views.append(elem_cls.coerce_view(el))
@@ -781,7 +889,7 @@ class Container(_ContainerBase):
             fnode: Node
             if fkey in kwargs:
                 finput = kwargs.pop(fkey)
-                if isinstance(finput, View):
+                if type(finput) is ftyp or (isinstance(finput, View) and same_hash_funcs(type(finput), ftyp)):
                     fnode = finput.get_backing()
                 else:
                     fnode = ftyp.coerce_view(finput).get_backing()
@@ -807,6 +915,9 @@ class Container(_ContainerBase):
 
     @classmethod
     def coerce_view(cls: Type[CV], v: Any) -> CV:
+        node = rehashed(cls, v)
+        if node is not None:
+            return cls.view_from_backing(node)
         return cls(**{fkey: getattr(v, fkey) for fkey in cls.fields().keys()})
 
     @classmethod
