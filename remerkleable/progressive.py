@@ -854,7 +854,11 @@ class CompatibleUnion(BackedView):
 
     @classmethod
     def coerce_view(cls: Type[U], v: Any) -> U:
-        return cls(selector=v.selector(), data=v.data())  # type: ignore
+        selector, data = v.selector(), v.data()
+        selected_type = cls.options().get(selector)
+        if selected_type is not None and type(data).type_tree_shape() != selected_type.type_tree_shape():
+            data = selected_type.coerce_view(data)
+        return cls(selector=selector, data=data)  # type: ignore
 
     @classmethod
     def default_node(cls) -> Node:

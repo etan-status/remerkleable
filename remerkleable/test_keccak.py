@@ -413,6 +413,16 @@ def test_hashed_coercion():
     # also where the limits differ, and between classes of the same functions
     cases.append((List[uint64, 8], with_hash(List[uint64, 4], k), List[uint64, 8](1, 2, 3).encode_bytes()))
     cases.append((Pair, with_hash(Pair, Hasher.default), pair.encode_bytes()))
+    # also where only the union is written with the keyword, and its option's limit differs
+    held = CompatibleUnion({1: List[uint64, 8]})(selector=1, data=List[uint64, 8](1, 2, 3))
+    cases.append((type(held), CompatibleUnion({1: List[uint64, 4]}, hash=k), held.encode_bytes()))
+    # also between unions whose options line up by position but not by selector
+    x_hashed, x_plain, y_hashed, y_plain = [type(base)('Option', (base,), {'__annotations__': {fkey: ftype}})
+                                            for base, fkey in ((ProgressiveContainer(active_fields=[1]), 'x'),
+                                                               (ProgressiveContainer(active_fields=[0, 1]), 'y'))
+                                            for ftype in (List(hash=k)[uint64, 4], List[uint64, 4])]
+    one, other = CompatibleUnion({2: x_hashed, 3: y_plain}), CompatibleUnion({1: y_hashed, 2: x_plain})
+    cases.append((one, other, one(selector=2, data=x_hashed(x=[1, 2])).encode_bytes()))
     for typ, hashed, data in cases:
         for slot, other in permutations((typ, hashed)):
             decoded = slot.decode_bytes(data)

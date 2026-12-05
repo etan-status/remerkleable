@@ -114,7 +114,9 @@ def type_children(typ: Any) -> Any:
         return typ.fields().items()
     if hasattr(typ, 'options'):
         options = typ.options()
-        return [(f"option[{k}]", t) for k, t in (options.items() if isinstance(options, dict) else enumerate(options))]
+        if isinstance(options, dict):  # by selector, as a Union's options by index
+            options = [options.get(k) for k in range(max(options) + 1)]
+        return [(f"option[{k}]", t) for k, t in enumerate(options)]
     return (('[]', typ.element_cls()),) if hasattr(typ, 'element_cls') else ()
 
 
