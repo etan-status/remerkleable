@@ -1,5 +1,5 @@
 from typing import Type, cast
-from remerkleable.core import View, BackedView, BasicView
+from remerkleable.core import View, BackedView, BasicView, same_hash_funcs
 from remerkleable.tree import Gindex, Link, to_gindex
 
 
@@ -39,7 +39,7 @@ class SubtreeView(BackedView):
         i = int(i)  # performance trick, input integers may be typed and slow
         elem_type: Type[View] = self.item_elem_cls(i)
         # if not the right type, try to coerce it
-        if not isinstance(v, elem_type):
+        if type(v) is not elem_type and not (isinstance(v, elem_type) and same_hash_funcs(type(v), elem_type)):
             v = elem_type.coerce_view(v)
         if self.is_packed():
             # basic types are more complicated: we operate on a subsection of a bottom chunk

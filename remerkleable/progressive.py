@@ -13,7 +13,7 @@ import io
 from remerkleable.basic import boolean, byte, uint8, uint256
 from remerkleable.bitfields import BitsView, Bitvector, append_bit, deserialize_bits, pop_bit, serialize_bits
 from remerkleable.core import BackedView, BasicView, ObjParseException, ObjType, View, ViewHook, ViewMeta, \
-    OFFSET_BYTE_LENGTH, pack_bits_to_chunks, hash_composite, hash_keyword, hash_shape
+    OFFSET_BYTE_LENGTH, pack_bits_to_chunks, hash_composite, hash_keyword, hash_shape, same_hash_funcs
 from remerkleable.complex import Container, Fields, MonoSubtreeView, \
     append_view, create_readonly_iter, get_field_val_repr, pop_and_summarize
 from remerkleable.readonly_iters import BitfieldIter, NodeIter
@@ -109,8 +109,12 @@ class ProgressiveList(MonoSubtreeView):
                     vals = list(bytes.fromhex(val))
         input_views = []
         if len(vals) > 0:
+            same_hash_func_types = {elem_cls}
             for el in vals:
-                if isinstance(el, View):
+                if type(el) in same_hash_func_types:
+                    input_views.append(el)
+                elif isinstance(el, View) and same_hash_funcs(type(el), elem_cls):
+                    same_hash_func_types.add(type(el))
                     input_views.append(el)
                 else:
                     input_views.append(elem_cls.coerce_view(el))
@@ -171,7 +175,7 @@ class ProgressiveList(MonoSubtreeView):
         is_packed = self.__class__.is_packed()
         gindex, d, i = to_target_progressive_elem(elem_type, is_packed, i)
 
-        if not isinstance(v, elem_type):
+        if type(v) is not elem_type and not (isinstance(v, elem_type) and same_hash_funcs(type(v), elem_type)):
             v = elem_type.coerce_view(v)
 
         next_backing = self.get_backing()
@@ -533,7 +537,7 @@ class ProgressiveContainer(Container):
                         field_index += 1
                     if fkey in kwargs:
                         finput = kwargs.pop(fkey)
-                        if isinstance(finput, View):
+                        if type(finput) is ftyp or (isinstance(finput, View) and same_hash_funcs(type(finput), ftyp)):
                             fnode = finput.get_backing()
                         else:
                             fnode = ftyp.coerce_view(finput).get_backing()
@@ -759,7 +763,7 @@ class CompatibleUnion(BackedView):
                 selected_type = cls.options()[selector]
 
                 if data is not None:
-                    if isinstance(data, View):
+                    if type(data) is selected_type or (isinstance(data, View) and same_hash_funcs(type(data), selected_type)):
                         node = data.get_backing()
                     else:
                         node = selected_type.coerce_view(data).get_backing()
@@ -797,7 +801,7 @@ class CompatibleUnion(BackedView):
         selected_type = self.__class__.options()[selector]
 
         if data is not None:
-            if isinstance(data, View):
+            if type(data) is selected_type or (isinstance(data, View) and same_hash_funcs(type(data), selected_type)):
                 node = data.get_backing()
             else:
                 node = selected_type.coerce_view(data).get_backing()
@@ -850,7 +854,13 @@ class CompatibleUnion(BackedView):
 
     @classmethod
     def coerce_view(cls: Type[U], v: Any) -> U:
-        raise AttributeError('Compatible unions cannot coerce other types')
+        if CompatibleUnion not in type(v).__mro__:  # performance trick, issubclass is slow with many view classes
+            raise AttributeError('Compatible unions cannot coerce other types')
+        selector, data = v.selector(), v.data()
+        selected_type = cls.options().get(selector)
+        if selected_type is not None and type(data).type_tree_shape() != selected_type.type_tree_shape():
+            data = selected_type.coerce_view(data)
+        return cls(selector=selector, data=data)  # type: ignore
 
     @classmethod
     def default_node(cls) -> Node:

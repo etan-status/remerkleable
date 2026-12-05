@@ -111,6 +111,7 @@ class ByteVector(RawBytesView, FixedByteLengthViewHelper, View):
             def type_byte_length(cls) -> int:
                 return length
 
+        SpecialByteVectorView.__name__ = SpecialByteVectorView.type_repr()
         return SpecialByteVectorView
 
     @classmethod
@@ -208,6 +209,7 @@ class ByteList(RawBytesView, FixedByteLengthViewHelper, View):
             def limit(cls) -> int:
                 return limit
 
+        SpecialByteListView.__name__ = SpecialByteListView.type_repr()
         return SpecialByteListView
 
     @classmethod
