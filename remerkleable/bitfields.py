@@ -245,6 +245,7 @@ class Bitlist(BitsView):
             def limit(cls) -> int:
                 return limit
 
+        SpecialBitlistView.__name__ = SpecialBitlistView.type_repr()
         return SpecialBitlistView
 
     def __iter__(self):
@@ -410,6 +411,7 @@ class Bitvector(BitsView, FixedByteLengthViewHelper):
             def vector_length(cls) -> int:
                 return length
 
+        SpecialBitvectorView.__name__ = SpecialBitvectorView.type_repr()
         return SpecialBitvectorView
 
     def __iter__(self):

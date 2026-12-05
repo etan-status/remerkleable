@@ -854,6 +854,8 @@ class CompatibleUnion(BackedView):
 
     @classmethod
     def coerce_view(cls: Type[U], v: Any) -> U:
+        if CompatibleUnion not in type(v).__mro__:  # performance trick, issubclass is slow with many view classes
+            raise AttributeError('Compatible unions cannot coerce other types')
         selector, data = v.selector(), v.data()
         selected_type = cls.options().get(selector)
         if selected_type is not None and type(data).type_tree_shape() != selected_type.type_tree_shape():
