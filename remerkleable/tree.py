@@ -1,6 +1,6 @@
 from typing import Callable, ClassVar, NewType, List, Optional, Protocol, Type, TypeVar, Iterable, Iterator, Tuple
-from remerkleable.settings import Root, merkle_hash, zero_hashes, sha256_merkle_hash, sha256_zero_hashes, \
-    keccak256_merkle_hash, keccak256_zero_hashes
+from remerkleable.settings import Root, hash_function, merkle_hash, zero_hashes, \
+    sha256_hash, sha256_merkle_hash, sha256_zero_hashes, keccak256_hash, keccak256_merkle_hash, keccak256_zero_hashes
 
 
 # Get the depth required for a given element count
@@ -117,11 +117,12 @@ def zero_node(depth: int) -> "RootNode":
 
 
 class Hasher(object):
-    """Builds the nodes of trees that are Merkleized with one hash function."""
+    """Hashes bytes, and builds the nodes of trees that are Merkleized with one hash function."""
 
-    __slots__ = 'name', 'merkle_hash', 'zero_hashes', 'pair_node', 'root_node'
+    __slots__ = 'name', 'hash', 'merkle_hash', 'zero_hashes', 'pair_node', 'root_node'
 
     name: str
+    hash: Callable[[bytes], bytes]
     merkle_hash: Callable[[Root, Root], Root]
     zero_hashes: List[Root]
     pair_node: Type["PairNode"]
@@ -131,18 +132,22 @@ class Hasher(object):
     sha256: ClassVar["Hasher"]
     keccak256: ClassVar["Hasher"]
 
-    def __init__(self, name: str, merkle_hash: Callable[[Root, Root], Root], zero_hashes: List[Root],
-                 pair_node: Type["PairNode"], root_node: Type["RootNode"]):
+    def __init__(self, name: str, hash: Callable[[bytes], bytes], merkle_hash: Callable[[Root, Root], Root],
+                 zero_hashes: List[Root], pair_node: Type["PairNode"], root_node: Type["RootNode"]):
         for cls in (pair_node, root_node):
             if 'hasher' in cls.__dict__:
                 raise TypeError(f"{cls.__name__} already has a hasher")
         self.name = name
+        self.hash = hash
         self.merkle_hash = merkle_hash
         self.zero_hashes = zero_hashes
         self.pair_node = pair_node
         self.root_node = root_node
         pair_node.hasher = self
         root_node.hasher = self
+
+    def __call__(self, data: bytes) -> bytes:
+        return self.hash(data)
 
     def zero_node(self, depth: int) -> "RootNode":
         return self.root_node(self.zero_hashes[depth])
@@ -307,9 +312,10 @@ class Keccak256RootNode(RootNode):
     __slots__ = ()
 
 
-Hasher.default = Hasher('default', merkle_hash, zero_hashes, PairNode, RootNode)
-Hasher.sha256 = Hasher('sha256', sha256_merkle_hash, sha256_zero_hashes, Sha256PairNode, Sha256RootNode)
-Hasher.keccak256 = Hasher('keccak256', keccak256_merkle_hash, keccak256_zero_hashes, Keccak256PairNode, Keccak256RootNode)
+Hasher.default = Hasher('default', hash_function, merkle_hash, zero_hashes, PairNode, RootNode)
+Hasher.sha256 = Hasher('sha256', sha256_hash, sha256_merkle_hash, sha256_zero_hashes, Sha256PairNode, Sha256RootNode)
+Hasher.keccak256 = Hasher('keccak256', keccak256_hash, keccak256_merkle_hash, keccak256_zero_hashes,
+                          Keccak256PairNode, Keccak256RootNode)
 Node.hasher = Hasher.default
 
 
