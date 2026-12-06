@@ -13,7 +13,8 @@ from remerkleable.complex import Container, List, MonoSubtreeView, Vector
 from remerkleable.core import ObjType, View, assert_single_hash_func, same_hash_funcs
 from remerkleable.progressive import CompatibleUnion, ProgressiveBitlist, ProgressiveByteList, ProgressiveContainer, \
     ProgressiveList
-from remerkleable.settings import Root, ZERO_ROOT, keccak256_merkle_hash, keccak256_zero_hashes, merkle_hash, zero_hashes
+from remerkleable.settings import Root, ZERO_ROOT, hash_function, keccak256_hash, keccak256_merkle_hash, \
+    keccak256_zero_hashes, merkle_hash, sha256_hash, zero_hashes
 from remerkleable.tree import Gindex, Hasher, Keccak256PairNode, Keccak256RootNode, Node, PairNode, RootNode, \
     Sha256PairNode, Sha256RootNode, subtree_fill_to_contents, subtree_fill_to_depth, zero_node
 from remerkleable.union import Union
@@ -25,6 +26,7 @@ def test_hashers():
     assert (Hasher.default.pair_node, Hasher.default.root_node) == (PairNode, RootNode)
     assert (Hasher.sha256.pair_node, Hasher.sha256.root_node) == (Sha256PairNode, Sha256RootNode)
     assert (Hasher.keccak256.pair_node, Hasher.keccak256.root_node) == (Keccak256PairNode, Keccak256RootNode)
+    assert (Hasher.default.hash, Hasher.sha256.hash, Hasher.keccak256.hash) == (hash_function, sha256_hash, keccak256_hash)
     assert Hasher.default.zero_hashes == Hasher.sha256.zero_hashes
     h = Hasher.keccak256
     # SHA-256 and Keccak-256 of 64 zero bytes, the latter EIP-8526's test case
@@ -36,6 +38,20 @@ def test_hashers():
     assert Keccak256PairNode(a, b).merkle_root().hex() == \
         '346d8c96a2454213fcc0daff3c96ad0398148181b9fa6488f7ae2c0af5b20aa0'
     assert type(h.zero_node(3)) is Keccak256RootNode and h.zero_node(3).merkle_root() == h.zero_hashes[3]
+    # called on 64 bytes, the same as `merkle_hash` of their two halves
+    for hasher in (Hasher.default, Hasher.sha256, h):
+        assert hasher(a.root + b.root) == hasher.merkle_hash(a.root, b.root)
+    # EIP-6493's test cases, of 64 and 65 bytes
+    root, domain = b'\x11' * 32, bytes.fromhex('22334455' + '66' * 28)
+    assert Hasher.sha256(root + domain).hex() == '0a625b7d56df9fa3a06ed2588119f685dbedb9668b824f474913731107022ee0'
+    assert h(b'\x81' + root + domain).hex() == '2ab8c4474285a439223e291b3a078e6b72bff18c0e25907f43579f5eb402617e'
+    # and of other lengths, also past a Keccak-256 block of 136 bytes
+    assert Hasher.sha256(b'\x81' + root + domain).hex() == 'fe977e7a7a8e72fb16d9ea8eb6061b922fbcd75fc43c7cb4da73d96c274bb3cd'
+    assert h(root * 5).hex() == '6304d8fb65347b0d22a0e3830903ca6b9969a6f1914c27eccb5e303026bed1eb'
+    # the default's call raises on other lengths
+    for data in (root, b'\x81' + root + domain):
+        with pytest.raises(ValueError, match=f'hashes 64 bytes only, as a pair, not {len(data)};'):
+            _ = Hasher.default(data)
 
 
 def test_hashers_expand():
@@ -65,26 +81,29 @@ def test_hasher_binding():
         __slots__ = ()
 
     with pytest.raises(TypeError, match='Keccak256RootNode already has a hasher'):
-        Hasher('test', keccak256_merkle_hash, keccak256_zero_hashes, Pair, Keccak256RootNode)
+        _ = Hasher('test', keccak256_hash, keccak256_merkle_hash, keccak256_zero_hashes, Pair, Keccak256RootNode)
     with pytest.raises(TypeError, match='Keccak256PairNode already has a hasher'):
-        Hasher('test', keccak256_merkle_hash, keccak256_zero_hashes, Keccak256PairNode, Leaf)
+        _ = Hasher('test', keccak256_hash, keccak256_merkle_hash, keccak256_zero_hashes, Keccak256PairNode, Leaf)
     assert 'hasher' not in Pair.__dict__ and 'hasher' not in Leaf.__dict__
 
     h = Hasher.keccak256
     for root_node in (Keccak256RootNode, RootNode):
         with pytest.raises(TypeError, match=f'^{root_node.__name__} already has a hasher'):
-            h.__init__('test', merkle_hash, zero_hashes, Pair, root_node)
-        assert (h.name, h.merkle_hash, h.zero_hashes, h.pair_node, h.root_node) == \
-            ('keccak256', keccak256_merkle_hash, keccak256_zero_hashes, Keccak256PairNode, Keccak256RootNode)
+            h.__init__('test', hash_function, merkle_hash, zero_hashes, Pair, root_node)
+        assert (h.name, h.hash, h.merkle_hash, h.zero_hashes, h.pair_node, h.root_node) == \
+            ('keccak256', keccak256_hash, keccak256_merkle_hash, keccak256_zero_hashes, Keccak256PairNode, Keccak256RootNode)
     assert 'hasher' not in Pair.__dict__
+
+    def sha3_hash(data: bytes) -> bytes:
+        return sha3_256(data).digest()
 
     def sha3_merkle_hash(left: Root, right: Root) -> Root:
         return Root(sha3_256(left + right).digest())
 
-    test = Hasher('test', sha3_merkle_hash, [ZERO_ROOT, sha3_merkle_hash(ZERO_ROOT, ZERO_ROOT)], Pair, Leaf)
+    test = Hasher('test', sha3_hash, sha3_merkle_hash, [ZERO_ROOT, sha3_merkle_hash(ZERO_ROOT, ZERO_ROOT)], Pair, Leaf)
     assert Pair.hasher is test and Leaf.hasher is test
     a, b = Leaf(Root(b'\x01' * 32)), Leaf(Root(b'\x02' * 32))
-    assert Pair(a, b).merkle_root() == sha3_merkle_hash(a.root, b.root)
+    assert Pair(a, b).merkle_root() == sha3_merkle_hash(a.root, b.root) == test(a.root + b.root)
 
 
 COMPOSITES = (List, Vector, Bitlist, Bitvector, ByteList, ByteVector, ProgressiveList, ProgressiveBitlist,
@@ -237,14 +256,15 @@ def pair(typ: Type[MonoSubtreeView], x: int) -> View:
 def test_hash_shapes():
     k = Hasher.keccak256
 
-    def new_hasher(name: str, function: Callable[[Root, Root], Root], zeros: PyList[Root]) -> Hasher:
+    def new_hasher(name: str, hash: Callable[[bytes], bytes], function: Callable[[Root, Root], Root],
+                   zeros: PyList[Root]) -> Hasher:
         class NewPairNode(PairNode):
             __slots__ = ()
 
         class NewRootNode(RootNode):
             __slots__ = ()
 
-        return Hasher(name, function, zeros, NewPairNode, NewRootNode)
+        return Hasher(name, hash, function, zeros, NewPairNode, NewRootNode)
 
     class Sha3:  # equal to every other Sha3, so unhashable: the rule is identity
         def __eq__(self, other: object) -> bool:
@@ -253,9 +273,16 @@ def test_hash_shapes():
         def __call__(self, a: Root, b: Root) -> Root:
             return Root(sha3_256(a + b).digest())
 
-    sha3, sha3b = (new_hasher(name, Sha3(), [ZERO_ROOT]) for name in ('sha3', 'sha3b'))
-    k2 = new_hasher('k2', keccak256_merkle_hash, keccak256_zero_hashes)
-    default2 = new_hasher('default2', merkle_hash, zero_hashes)
+    def sha3_hash(data: bytes) -> bytes:
+        return sha3_256(data).digest()
+
+    sha3, sha3b = (new_hasher(name, sha3_hash, Sha3(), [ZERO_ROOT]) for name in ('sha3', 'sha3b'))
+    k2 = new_hasher('k2', keccak256_hash, keccak256_merkle_hash, keccak256_zero_hashes)
+    default2 = new_hasher('default2', hash_function, merkle_hash, zero_hashes)
+    # a hasher's call takes its hash function on bytes, also where its hash function on pairs is another
+    mixed = new_hasher('mixed', sha3_hash, keccak256_merkle_hash, keccak256_zero_hashes)
+    for data in (bytes(64), bytes(65)):
+        assert mixed(data) == sha3_hash(data) != keccak256_hash(data)
     # types are compatible only if they share the hash function, also where they never invoke it
     for typ in (List[uint64, 4], Vector[uint64, 5], Bitlist[8], Bitvector[257], ByteList[8], ByteVector[33],
                 ProgressiveList[uint64], ProgressiveBitlist, Union[None, uint8], CompatibleUnion({1: uint8}),

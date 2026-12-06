@@ -11,6 +11,10 @@ MerkleFn = Callable[[Root, Root], Root]
 ZERO_ROOT: Root = Root(b'\x00' * 32)
 
 
+def sha256_hash(data: bytes) -> bytes:
+    return sha256(data).digest()
+
+
 def sha256_merkle_hash(left: Root, right: Root) -> Root:
     return Root(sha256(left + right).digest())
 
@@ -24,6 +28,12 @@ for _ in range(255):
 _KECCAK_256 = _new('keccak-256', usedforsecurity=False)  # needs OpenSSL 3.2 or newer
 
 
+def keccak256_hash(data: bytes) -> bytes:
+    h = _KECCAK_256.copy()
+    h.update(data)
+    return h.digest()
+
+
 def keccak256_merkle_hash(left: Root, right: Root) -> Root:
     h = _KECCAK_256.copy()
     h.update(left + right)
@@ -35,7 +45,15 @@ for _ in range(255):
     keccak256_zero_hashes.append(keccak256_merkle_hash(keccak256_zero_hashes[-1], keccak256_zero_hashes[-1]))
 
 
-# To override the hash function & zero-hashes of `Hasher.default`
+# To override the hash function of `Hasher.default` on bytes
+def hash_function(data: bytes) -> bytes:
+    if len(data) != 64:
+        raise ValueError(f"settings.hash_function hashes 64 bytes only, as a pair, not {len(data)}; "
+                         "to hash other lengths, override it before remerkleable.tree is imported")
+    return merkle_hash(Root(data[:32]), Root(data[32:]))
+
+
+# To override the hash function of `Hasher.default` on pairs; then call `init_zero_hashes()` for its zero-hashes
 merkle_hash = sha256_merkle_hash
 
 # hashes of hashes of zeroes etc.
