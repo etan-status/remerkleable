@@ -11,7 +11,8 @@ from remerkleable.basic import boolean, bit, uint, byte, uint8, uint16, uint32, 
 from remerkleable.bitfields import Bitvector, Bitlist
 from remerkleable.byte_arrays import ByteList, ByteVector, Bytes1, Bytes4, Bytes8, Bytes32, Bytes48, Bytes96
 from remerkleable.core import BasicView, Path, View
-from remerkleable.progressive import CompatibleUnion, ProgressiveBitlist, ProgressiveContainer, ProgressiveList
+from remerkleable.progressive import CompatibleUnion, ProgressiveBitlist, ProgressiveByteList, ProgressiveContainer, \
+    ProgressiveList
 from remerkleable.union import Union
 from remerkleable.tree import get_depth, merkle_hash, LEFT_GINDEX, RIGHT_GINDEX
 
@@ -474,6 +475,10 @@ def test_paths():
     with pytest.raises(KeyError):
         (ByteList[4] / 4).navigate_type()
 
+    assert (ProgressiveByteList / 31).navigate_type() == byte
+    assert (ProgressiveByteList / 31).gindex() == 0b100
+    assert (ProgressiveByteList / 32).gindex() == 0b101000
+
     class Square(ProgressiveContainer(active_fields=[1, 0, 1])):
         side: uint16
         color: uint8
@@ -700,6 +705,7 @@ def test_compatible_union():
     assert List[uint64, 128].type_tree_shape() == ('l128', 64)
     assert Vector[uint16, 123].type_tree_shape() == ('v123', 16)
     assert ProgressiveList[uint256].type_tree_shape() == ('l', 256)
+    assert ProgressiveByteList.type_tree_shape() == ('l', 8)
     assert Union[None, uint8].type_tree_shape() == 'u(0, 8)'
 
     class Foo(Container):

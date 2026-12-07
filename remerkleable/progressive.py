@@ -6,14 +6,16 @@
 from collections import defaultdict
 from collections.abc import Iterable
 from functools import lru_cache
-from typing import Any, BinaryIO, Dict, Iterator, Literal, Optional, Sequence, Tuple, Type, TypeVar, Union
+from typing import Any, BinaryIO, Dict, Iterator, List as PyList, Literal, Optional, Sequence, Tuple, Type, TypeVar, Union
 from types import GeneratorType
 from textwrap import indent
 import io
 from remerkleable.basic import boolean, byte, uint8, uint256
 from remerkleable.bitfields import BitsView, Bitvector, append_bit, deserialize_bits, pop_bit, serialize_bits
+from remerkleable.byte_arrays import RawBytesView
 from remerkleable.core import BackedView, BasicView, ObjParseException, ObjType, View, ViewHook, ViewMeta, \
-    OFFSET_BYTE_LENGTH, pack_bits_to_chunks, hash_composite, hash_keyword, hash_shape, same_hash_funcs
+    OFFSET_BYTE_LENGTH, FixedByteLengthViewHelper, pack_bits_to_chunks, pack_bytes_to_chunks, hash_composite, \
+    hash_keyword, hash_shape, same_hash_funcs
 from remerkleable.complex import Container, Fields, MonoSubtreeView, \
     append_view, create_readonly_iter, get_field_val_repr, pop_and_summarize
 from remerkleable.readonly_iters import BitfieldIter, NodeIter
@@ -86,8 +88,8 @@ L = TypeVar('L', bound="ProgressiveList")
 class ProgressiveList(MonoSubtreeView):
     __slots__ = ()
 
-    def __new__(cls, *args, backing: Optional[Node] = None, hook: Optional[ViewHook] = None, **kwargs):
-        if kwargs and 'hash' in kwargs and cls in (ProgressiveList, ProgressiveByteList):
+    def __new__(cls, *args: Any, backing: Optional[Node] = None, hook: Optional[ViewHook] = None, **kwargs: Any):
+        if kwargs and 'hash' in kwargs and cls is ProgressiveList:
             return hash_composite(cls, args, kwargs, backing, hook)
         if backing is not None:
             if len(args) != 0:
@@ -278,8 +280,90 @@ class ProgressiveList(MonoSubtreeView):
         return list(el.to_obj() for el in self.readonly_iter())
 
 
-class ProgressiveByteList(ProgressiveList[byte]):
-    pass
+PBL = TypeVar('PBL', bound="ProgressiveByteList")
+
+
+class ProgressiveByteList(RawBytesView, FixedByteLengthViewHelper, View):
+    __slots__ = ()
+
+    def __new__(cls, *args: Any, **kwargs: Any):
+        if cls is ProgressiveByteList and 'hash' in kwargs:
+            return hash_composite(cls, args, kwargs)
+        return super().__new__(cls, *args, **kwargs)
+
+    @classmethod
+    def element_cls(cls) -> Type[View]:
+        return byte  # listed as the type's child, so hash_funcs is that of ProgressiveList[byte]
+
+    @classmethod
+    def default_bytes(cls) -> bytes:
+        return b""
+
+    @classmethod
+    def type_repr(cls) -> str:
+        return f"ProgressiveByteList{hash_keyword(cls._hasher)}"
+
+    @classmethod
+    @lru_cache(maxsize=None)
+    def type_tree_shape(cls) -> Any:
+        return hash_shape(cls._hasher, ('l', byte.type_tree_shape()))
+
+    @classmethod
+    def view_from_backing(cls: Type[PBL], node: Node, hook: Optional[ViewHook[PBL]] = None) -> PBL:
+        length = int(uint256.view_from_backing(node.get_right()))
+        chunk_count = (length + 31) // 32
+        chunks: PyList[bytes] = []
+        contents_node, depth = node.get_left(), 0
+        while chunk_count > 0:
+            subtree_count = min(1 << depth, chunk_count)
+            chunks.extend(chunk.root for chunk in NodeIter(contents_node.get_left(), depth, subtree_count))
+            contents_node = contents_node.get_right()
+            chunk_count -= subtree_count
+            depth += 2
+        return cls.decode_bytes(b"".join(chunks)[:length])
+
+    def get_backing(self) -> Node:
+        return self.__class__._hasher.pair_node(
+            subtree_fill_progressive(pack_bytes_to_chunks(self), hasher=self.__class__._hasher),
+            uint256(len(self)).get_backing()
+        )
+
+    @classmethod
+    def default_node(cls) -> Node:
+        return cls._hasher.pair_node(cls._hasher.zero_node(0), zero_node(0))  # mix-in 0 as list length
+
+    @classmethod
+    def navigate_type(cls, key: Any) -> Type[View]:
+        if key < 0:
+            raise KeyError
+        return byte
+
+    @classmethod
+    def key_to_static_gindex(cls, key: Any) -> Gindex:
+        if key < 0:
+            raise KeyError
+        chunk_i = key // 32
+        gindex, _, _ = to_gindex_progressive(chunk_i)
+        return gindex
+
+    @classmethod
+    def is_fixed_byte_length(cls) -> bool:
+        return False
+
+    @classmethod
+    def min_byte_length(cls) -> int:
+        return 0
+
+    @classmethod
+    def max_byte_length(cls) -> int:
+        return 1 << 32  # Essentially unbounded, limited by offsets if nested
+
+    @classmethod
+    def deserialize(cls: Type[PBL], stream: BinaryIO, scope: int) -> PBL:
+        return cls.decode_bytes(stream.read(scope))
+
+    def value_byte_length(self) -> int:
+        return len(self)
 
 
 def iter_progressive_bitlist(backing: Node, bitlen: int) -> Iterator[Tuple[Node, int, int, bool]]:

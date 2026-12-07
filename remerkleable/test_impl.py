@@ -9,7 +9,8 @@ from remerkleable.basic import boolean, bit, byte, uint8, uint16, uint32, uint64
 from remerkleable.bitfields import Bitvector, Bitlist
 from remerkleable.byte_arrays import ByteVector, ByteList
 from remerkleable.core import View, ObjType
-from remerkleable.progressive import CompatibleUnion, ProgressiveBitlist, ProgressiveContainer, ProgressiveList
+from remerkleable.progressive import CompatibleUnion, ProgressiveBitlist, ProgressiveByteList, ProgressiveContainer, \
+    ProgressiveList
 from remerkleable.union import Union
 from hashlib import sha256
 
@@ -205,19 +206,61 @@ test_data = [
     ("big empty bytelist", List[byte, 2048], List[byte, 2048](), "", h(zero_hashes[6], chunk("00")), []),
     ("raw small empty bytelist", ByteList[10], ByteList[10](), "", h(chunk(""), chunk("00")), "0x"),
     ("raw big empty bytelist", ByteList[2048], ByteList[2048](), "", h(zero_hashes[6], chunk("00")), "0x"),
+    ("progressiveByteList empty", ProgressiveByteList, ProgressiveByteList(), "", h(chunk(""), chunk("00")), "0x"),
     ("bytelist 7", List[byte, 7], List[byte, 7](*range(7)), "00010203040506",
      h(chunk("00010203040506"), chunk("07")), list(range(7))),
     ("raw bytelist 7", ByteList[7], ByteList[7](*range(7)), "00010203040506",
      h(chunk("00010203040506"), chunk("07")), "0x00010203040506"),
+    ("progressiveByteList 7", ProgressiveByteList, ProgressiveByteList(*range(7)), "00010203040506",
+     h(h(chunk("00010203040506"), chunk("")), chunk("07")), "0x00010203040506"),
     ("bytelist 50", List[byte, 50], List[byte, 50](*range(50)), "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f3031",
      h(h("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "202122232425262728292a2b2c2d2e2f30310000000000000000000000000000"), chunk("32")), list(range(50))),
     ("raw bytelist 50", ByteList[50], ByteList[50](*range(50)), "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f3031",
      h(h("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "202122232425262728292a2b2c2d2e2f30310000000000000000000000000000"), chunk("32")),
      "0x000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f3031"),
+    ("progressiveByteList 50", ProgressiveByteList, ProgressiveByteList(*range(50)), "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f3031",
+     h(h("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", h(merge("202122232425262728292a2b2c2d2e2f30310000000000000000000000000000", zero_hashes[0:2]), chunk(""))), chunk("32")),
+     "0x000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f3031"),
     ("bytelist 6/256", List[byte, 256], List[byte, 256](*range(6)), "000102030405",
      h(h(h(h(chunk("000102030405"), zero_hashes[0]), zero_hashes[1]), zero_hashes[2]), chunk("06")), list(range(6))),
     ("raw bytelist 6/256", ByteList[256], ByteList[256](*range(6)), "000102030405",
      h(h(h(h(chunk("000102030405"), zero_hashes[0]), zero_hashes[1]), zero_hashes[2]), chunk("06")), "0x000102030405"),
+    ("progressiveByteList 161", ProgressiveByteList, ProgressiveByteList(*range(161)),
+     "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+     "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+     "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f"
+     "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f"
+     "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+     "a0",
+     h(
+         h(
+             "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+             h(
+                 h(
+                     h(
+                         "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+                         "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f"
+                     ),
+                     h(
+                         "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+                         "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+                     )
+                 ),
+                 h(
+                     merge(chunk("a0"), zero_hashes[0:4]),
+                     zero_hashes[0]  # terminator
+                 )
+             )
+         ),
+         chunk("a1")  # length mix in
+     ),
+     "0x"
+     "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+     "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+     "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f"
+     "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f"
+     "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+     "a0"),
     ("sig", Vector[byte, 96], Vector[byte, 96](*sig_test_data),
      "0100000000000000000000000000000000000000000000000000000000000000"
      "0200000000000000000000000000000000000000000000000000000000000000"
@@ -1247,6 +1290,7 @@ def test_progressive():
     class X(Container):
         A: ProgressiveList[SingleFieldTestStruct]
         B: ProgressiveList[uint16]
+        C: ProgressiveByteList
 
     x = X(
         A=ProgressiveList[SingleFieldTestStruct](
@@ -1254,6 +1298,7 @@ def test_progressive():
             SingleFieldTestStruct(A=2),
         ),
         B=ProgressiveList[uint16](0x0100, 0x0101),
+        C=ProgressiveByteList(bytes(range(250)) * 3),
     )
-    x_bytes = bytes.fromhex("080000000a000000010200010101")
+    x_bytes = bytes.fromhex("0c0000000e00000012000000010200010101") + bytes(range(250)) * 3
     assert x.encode_bytes() == x_bytes

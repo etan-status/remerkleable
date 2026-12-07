@@ -129,7 +129,7 @@ def test_hash_keyword():
             (ByteList(hash=k)[8], k, 'ByteList(hash=Hasher.keccak256)[8]'),
             (ByteVector(hash=k)[8], k, 'ByteVector(hash=Hasher.keccak256)[8]'),
             (ProgressiveList(hash=k)[uint64], k, 'ProgressiveList(hash=Hasher.keccak256)[uint64]'),
-            (ProgressiveByteList(hash=k), k, 'ProgressiveList(hash=Hasher.keccak256)[byte]'),
+            (ProgressiveByteList(hash=k), k, 'ProgressiveByteList(hash=Hasher.keccak256)'),
             (ProgressiveBitlist(hash=k), k, 'ProgressiveBitlist(hash=Hasher.keccak256)'),
             (Union(hash=k)[None, uint8], k, 'Union(hash=Hasher.keccak256)[None, uint8]'),
             (CompatibleUnion({1: uint8}, hash=k), k, 'CompatibleUnion({\n    1: uint8}, hash=Hasher.keccak256)'),
@@ -285,8 +285,8 @@ def test_hash_shapes():
         assert mixed(data) == sha3_hash(data) != keccak256_hash(data)
     # types are compatible only if they share the hash function, also where they never invoke it
     for typ in (List[uint64, 4], Vector[uint64, 5], Bitlist[8], Bitvector[257], ByteList[8], ByteVector[33],
-                ProgressiveList[uint64], ProgressiveBitlist, Union[None, uint8], CompatibleUnion({1: uint8}),
-                test_impl.SmallTestStruct, test_impl.ProgressiveSingleFieldContainerTestStruct,
+                ProgressiveList[uint64], ProgressiveBitlist, ProgressiveByteList, Union[None, uint8],
+                CompatibleUnion({1: uint8}), test_impl.SmallTestStruct, test_impl.ProgressiveSingleFieldContainerTestStruct,
                 List[List[uint8, 4], 2], Union[None, Pair], Vector[uint64, 4], Bitvector[256], ByteVector[32], Single):
         _ = CompatibleUnion({1: with_hash(typ, k), 2: with_hash(typ, k2)})
         assert_single_hash_func(with_hash(typ, k2), k)
@@ -297,6 +297,8 @@ def test_hash_shapes():
             with pytest.raises(TypeError, match='is not Merkleized with'):
                 assert_single_hash_func(one, other._hasher)
             assert not same_hash_funcs(one, other)
+    assert same_hash_funcs(ProgressiveByteList, ProgressiveList[uint8])
+    assert not same_hash_funcs(ProgressiveByteList, ByteList[8])
 
     # also where only the outer type is written with the keyword
     class Plain(Container):
@@ -366,7 +368,6 @@ def test_impl_rows_hashed(name: str, typ: Type[View], value: View, serialized: s
     (List[Pair, 33], pair, 400),
     (ProgressiveList[uint64], lambda t, x: x, 400),
     (ProgressiveList[Pair], pair, 400),
-    (ProgressiveByteList, lambda t, x: x & 0xff, 800),
     (Bitlist[600], lambda t, x: bool(x & 1), 2400),  # past the first chunks
     (ProgressiveBitlist, lambda t, x: bool(x & 1), 2400),
 ])
