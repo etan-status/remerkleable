@@ -1302,3 +1302,7 @@ def test_progressive():
     )
     x_bytes = bytes.fromhex("0c0000000e00000012000000010200010101") + bytes(range(250)) * 3
     assert x.encode_bytes() == x_bytes
+    with pytest.raises(ValueError):
+        X.deserialize(io.BytesIO(x_bytes[:-1]), len(x_bytes))
+    with pytest.raises(ValueError):
+        ProgressiveByteList.deserialize(io.BytesIO(x_bytes), -1)
