@@ -360,6 +360,8 @@ class ProgressiveByteList(RawBytesView, FixedByteLengthViewHelper, View):
 
     @classmethod
     def deserialize(cls: Type[PBL], stream: BinaryIO, scope: int) -> PBL:
+        if scope < 0:
+            raise ValueError(f"invalid {cls.type_repr()} size: {scope}")
         bytez = stream.read(scope)
         if len(bytez) != scope:
             raise ValueError(f"incorrect byte length: {len(bytez)}, expected {scope}")

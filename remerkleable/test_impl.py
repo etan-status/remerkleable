@@ -1304,5 +1304,7 @@ def test_progressive():
     assert x.encode_bytes() == x_bytes
     with pytest.raises(ValueError):
         X.deserialize(io.BytesIO(x_bytes[:-1]), len(x_bytes))
+    stream = io.BytesIO(x_bytes)
     with pytest.raises(ValueError):
-        ProgressiveByteList.deserialize(io.BytesIO(x_bytes), -1)
+        ProgressiveByteList.deserialize(stream, -1)
+    assert stream.tell() == 0
