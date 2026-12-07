@@ -1308,3 +1308,16 @@ def test_progressive():
     with pytest.raises(ValueError):
         ProgressiveByteList.deserialize(stream, -1)
     assert stream.tell() == 0
+    assert ProgressiveByteList.deserialize(stream, 7) == x_bytes[:7]
+    assert stream.tell() == 7
+    y = ProgressiveByteList(bytes(range(256)) * 5)
+    assert ProgressiveByteList.view_from_backing(y.get_backing()) == y
+    z = ProgressiveByteList(bytes(range(250)) * 20)
+    assert ProgressiveByteList.view_from_backing(z.get_backing()) == z
+
+    class ExecutionSignature(ProgressiveByteList):
+        pass
+
+    for typ in (ProgressiveByteList, ExecutionSignature):
+        assert type(typ.deserialize(io.BytesIO(y), len(y))) is typ
+        assert type(typ.view_from_backing(y.get_backing())) is typ
