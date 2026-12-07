@@ -1,4 +1,5 @@
 from hashlib import sha3_256
+from io import BytesIO
 from itertools import permutations
 from random import Random
 from typing import Any, Callable, List as PyList, Sequence, Type
@@ -346,7 +347,9 @@ def test_impl_rows_hashed(name: str, typ: Type[View], value: View, serialized: s
     for hasher in (Hasher.sha256, Hasher.keccak256):
         hashed = with_hash(typ, hasher)
         expected = rehash(value.get_backing(), hasher)
-        values = [hashed.decode_bytes(bytes.fromhex(serialized)), hashed.from_obj(obj)]
+        values = [hashed.decode_bytes(bytes.fromhex(serialized)), hashed.from_obj(obj),
+                  hashed.deserialize(BytesIO(bytes.fromhex(serialized)), len(serialized) // 2)]
+        values.append(hashed.view_from_backing(values[0].get_backing()))
         if issubclass(typ, (Bitlist, Bitvector, ProgressiveBitlist)):
             values.append(hashed(list(values[0])))
         for v in values:
