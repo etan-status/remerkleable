@@ -1,6 +1,16 @@
 Changelog
 ==========
 
+v0.1.33
+--------
+
+- Fix import of `remerkleable.virtual`
+- Support EIP-8526: `Hasher.keccak256` and the `hash=` keyword of composite types and `BytesN`
+- Require OpenSSL 3.2 or newer, for Keccak-256 from `hashlib`
+- Coerce views of other hash functions
+- Make `ProgressiveByteList` a `bytes` type that takes what `ByteList` takes
+- Drop support for pickles of a lone `ProgressiveByteList` from v0.1.29 to v0.1.32, which load as an empty value
+
 v0.1.32
 --------
 
