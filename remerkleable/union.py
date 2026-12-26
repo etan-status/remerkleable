@@ -2,8 +2,8 @@ from typing import Sequence, Any, BinaryIO, Optional, TypeVar, Type, Union as Py
 from functools import lru_cache
 from textwrap import indent
 import io
-from remerkleable.core import View, BackedView, ViewHook, ObjType, chunk_to_int, \
-    hash_composite, hash_keyword, hash_shape
+from remerkleable.core import BackedView, ChildTypes, ObjType, View, ViewHook, \
+    chunk_to_int, hash_composite, hash_keyword, hash_shape
 from remerkleable.basic import uint256
 from remerkleable.tree import Node, zero_node, Gindex
 from remerkleable.tree import LEFT_GINDEX, RIGHT_GINDEX
@@ -94,6 +94,10 @@ class Union(BackedView):
             @classmethod
             def options(cls) -> Options:
                 return union_options_list
+
+            @classmethod
+            def type_children(cls) -> ChildTypes:
+                return [(f'option[{k}]', t) for k, t in enumerate(cls.options())]
 
         SpecialUnionView.__name__ = SpecialUnionView.type_repr()
         return SpecialUnionView

@@ -5,9 +5,8 @@ from textwrap import indent
 from collections.abc import Sequence as ColSequence
 from itertools import chain
 import io
-from remerkleable.core import View, BasicView, OFFSET_BYTE_LENGTH, ViewHook, \
-    ObjType, ObjParseException, chunk_to_int, hash_composite, hash_keyword, hash_shape, hash_funcs, \
-    same_hash_funcs, type_children
+from remerkleable.core import BasicView, ChildTypes, ObjParseException, ObjType, View, ViewHook, OFFSET_BYTE_LENGTH, \
+    chunk_to_int, hash_composite, hash_funcs, hash_keyword, hash_shape, same_hash_funcs
 from remerkleable.basic import uint256, uint8, uint32
 from remerkleable.bitfields import Bitlist, Bitvector
 from remerkleable.byte_arrays import ByteList, ByteVector
@@ -137,7 +136,7 @@ def invoked_hash_funcs(typ: Any) -> Any:
     funcs = hash_funcs(typ)
     if funcs is not None:
         funcs = (funcs[0] if typ.tree_depth() > 0 else None,
-                 tuple(invoked_hash_funcs(child) for _, child in type_children(typ)))
+                 tuple(invoked_hash_funcs(child) for _, child in typ.type_children()))
     typ._invoked_hash_funcs = funcs
     return funcs
 
@@ -497,6 +496,10 @@ class List(MonoSubtreeView):
                 return element_type
 
             @classmethod
+            def type_children(cls) -> ChildTypes:
+                return (('element', cls.element_cls()),)
+
+            @classmethod
             def limit(cls) -> int:
                 return limit
 
@@ -708,6 +711,10 @@ class Vector(MonoSubtreeView):
                 return element_view_cls
 
             @classmethod
+            def type_children(cls) -> ChildTypes:
+                return (('element', cls.element_cls()),)
+
+            @classmethod
             def vector_length(cls) -> int:
                 return length
 
@@ -854,6 +861,10 @@ class _ContainerBase(ComplexView):
     @classmethod
     def fields(cls) -> Fields:  # base condition for the subclasses deriving the fields
         return {}
+
+    @classmethod
+    def type_children(cls) -> ChildTypes:
+        return cls.fields().items()
 
 
 def get_field_val_repr(self: View, fkey: str, ftype: Type[View]) -> str:

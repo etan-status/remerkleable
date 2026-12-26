@@ -185,11 +185,11 @@ def test_hash_keyword():
     # a field named hash
     for hasher in (Hasher.sha256, k):
         class Block(Container(hash=hasher)):
-            hash: Bytes32
+            hash: Bytes32(hash=hasher)
             number: uint64
 
         class Frame(ProgressiveContainer(active_fields=[1, 0, 1], hash=hasher)):
-            hash: Bytes32
+            hash: Bytes32(hash=hasher)
             number: uint64
 
         for typ, keyword in ((Block, f'Container(hash={hasher!r})'),
@@ -325,43 +325,37 @@ def test_hash_shapes():
                 ProgressiveList[uint64], ProgressiveBitlist, ProgressiveByteList, Union[None, uint8],
                 CompatibleUnion({1: uint8}), test_impl.SmallTestStruct, test_impl.ProgressiveSingleFieldContainerTestStruct,
                 List[List[uint8, 4], 2], Union[None, Pair], Vector[uint64, 4], Bitvector[256], ByteVector[32], Single):
-        _ = CompatibleUnion({1: with_hash(typ, k), 2: with_hash(typ, k2)})
+        _ = CompatibleUnion({1: with_hash(typ, k), 2: with_hash(typ, k2)}, hash=k)
         assert_single_hash_func(with_hash(typ, k2), k)
         assert same_hash_funcs(with_hash(typ, k2), with_hash(typ, k))
         for one, other in permutations((typ, with_hash(typ, sha3), with_hash(typ, sha3b), with_hash(typ, k)), 2):
             with pytest.raises(TypeError, match='compatible Merkleization'):
                 _ = CompatibleUnion({1: one, 2: other})
-            with pytest.raises(TypeError, match='is not Merkleized with'):
+            with pytest.raises(TypeError, match='is Merkleized with'):
                 assert_single_hash_func(one, other._hasher)
             assert not same_hash_funcs(one, other)
     assert same_hash_funcs(ProgressiveByteList, ProgressiveList[uint8])
     assert not same_hash_funcs(ProgressiveByteList, ByteList[8])
 
-    # also where only the outer type is written with the keyword
-    class Plain(Container):
-        a: Pair
+    # a type holds types of its own hash function only
+    def wrappers(h: Hasher) -> Sequence[tuple[str, Callable[[Any], Any]]]:
+        base = ProgressiveContainer(active_fields=[1], hash=h)
+        return (
+            ('element', lambda t: List(hash=h)[t, 4]),
+            ('element', lambda t: Vector(hash=h)[t, 2]),
+            ('element', lambda t: ProgressiveList(hash=h)[t]),
+            ('option[1]', lambda t: Union(hash=h)[None, t]),
+            ('option[1]', lambda t: CompatibleUnion({1: t}, hash=h)),
+            ('x', lambda t: type(Container)('Wrapper', (Container(hash=h),), {'__annotations__': {'x': t}})),
+            ('x', lambda t: type(base)('Wrapper', (base,), {'__annotations__': {'x': t}})),
+        )
 
-    class Hashed(Container(hash=k)):
-        a: Pair
-
-    for typ, hashed in ((Vector[Pair, 1], Vector(hash=k)[Pair, 1]), (Plain, Hashed)):
-        with pytest.raises(TypeError, match='compatible Merkleization'):
-            _ = CompatibleUnion({1: typ, 2: hashed})
-    wide, eight = (type(Container)(name, (Container,), {'__annotations__': {f'f{i}': Bytes32 for i in range(n)}})
-                   for name, n in (('Wide', 11), ('Eight', 7)))
-    for typ, listed in (
-            (Hashed, 'a (Hasher.default), a.b (Hasher.default)'),
-            (List(hash=k)[Pair, 4], '[] (Hasher.default), [].b (Hasher.default)'),
-            (List(hash=k)[List[Pair, 4], 2], '[] (Hasher.default), [][] (Hasher.default), [][].b (Hasher.default)'),
-            (Union(hash=k)[None, Pair], 'option[1] (Hasher.default), option[1].b (Hasher.default)'),
-            (CompatibleUnion({1: Pair}, hash=k), 'option[1] (Hasher.default), option[1].b (Hasher.default)'),
-            (wide, 'the type itself (Hasher.default), ' + ', '.join(f'f{i} (Hasher.default)' for i in range(7)) +
-             ', and 4 more'),
-            (eight, 'the type itself (Hasher.default), ' + ', '.join(f'f{i} (Hasher.default)' for i in range(7))),
-    ):
-        with pytest.raises(TypeError) as e:
-            assert_single_hash_func(typ, k)
-        assert str(e.value) == f'{typ.__name__} is not Merkleized with Hasher.keccak256 throughout: {listed}'
+    for outer, inner in permutations((Hasher.default, k)):
+        for name, wrap in wrappers(outer):
+            for typ in (Bytes32, Pair):
+                with pytest.raises(TypeError) as e:
+                    wrap(with_hash(typ, inner))
+                assert str(e.value) == f'{name}: {with_hash(typ, inner).__name__} is Merkleized with {inner!r}, not {outer!r}'
 
     # with the default's function, whatever they are written with
     for typ in (List[uint64, 4], Vector[uint64, 4], Bitvector[256], ByteVector[32], Single):
@@ -428,18 +422,6 @@ def test_hashed_sequences(typ: Type[View], element: Callable[[Type[View], int], 
             assert built_by(values[1].get_backing(), hasher)
 
 
-@pytest.mark.parametrize("name, typ, value, serialized, root, obj", [
-    row for row in test_impl.test_data if issubclass(row[1], Container) and not issubclass(row[1], ProgressiveContainer)])
-def test_hashed_nesting(name: str, typ: Type[View], value: View, serialized: str, root: str, obj: ObjType):
-    # each type hashes with its own function, whatever holds it
-    for outer, inner in permutations((Hasher.default, Hasher.keccak256)):
-        base = Container(hash=outer)
-        fields = {fkey: with_hash(ftype, inner) for fkey, ftype in typ.fields().items()}
-        v = type(base)(typ.__name__, (base,), {'__annotations__': fields}).decode_bytes(bytes.fromhex(serialized))
-        roots = [rehash(getattr(value, fkey).get_backing(), inner) for fkey in fields]
-        assert v.hash_tree_root() == merkleize(roots, outer)
-
-
 def test_hashed_coercion():
     # a value of another hash function goes into a slot as its bytes decoded by the slot's type
     k = Hasher.keccak256
@@ -472,46 +454,32 @@ def test_hashed_coercion():
     pair = Pair(a=7, b=[1, 2, 3])
     cases = [(type(v), with_hash(type(v), k), v.encode_bytes()) for v in (
         pair, List[Pair, 4](pair, pair), Lists(bits=[True, False] * 300, data=b'\x05' * 70), Vector[uint64, 8](*range(8)),
-        Bitlist[600]([True, False] * 300), Bytes48(b'\x03' * 48),
+        Vector[Pair, 2](pair, pair), Bitlist[600]([True, False] * 300), Bytes48(b'\x03' * 48),
         ProgressiveByteList(b'\x05' * 40), ProgressiveBitlist([True, False] * 300),
         Union[None, Pair](selector=1, value=pair), CompatibleUnion({1: Pair})(selector=1, data=pair))]
-    # also where only the element type is written with the keyword
-    cases.append((Vector[Pair, 2], Vector[with_hash(Pair, k), 2], Vector[Pair, 2](pair, pair).encode_bytes()))
     # also where the limits differ, and between classes of the same functions
     cases.append((List[uint64, 8], with_hash(List[uint64, 4], k), List[uint64, 8](1, 2, 3).encode_bytes()))
     cases.append((Pair, with_hash(Pair, Hasher.default), pair.encode_bytes()))
-    # also where only the union is written with the keyword, and its option's limit differs
+    # also where the limit of a union's option differs
     held = CompatibleUnion({1: List[uint64, 8]})(selector=1, data=List[uint64, 8](1, 2, 3))
-    cases.append((type(held), CompatibleUnion({1: List[uint64, 4]}, hash=k), held.encode_bytes()))
+    cases.append((type(held), CompatibleUnion({1: List(hash=k)[uint64, 4]}, hash=k), held.encode_bytes()))
     # also between unions whose options line up by position but not by selector
-    x_hashed, x_plain, y_hashed, y_plain = [type(base)('Option', (base,), {'__annotations__': {fkey: ftype}})
-                                            for base, fkey in ((ProgressiveContainer(active_fields=[1]), 'x'),
-                                                               (ProgressiveContainer(active_fields=[0, 1]), 'y'))
-                                            for ftype in (List(hash=k)[uint64, 4], List[uint64, 4])]
-    one, other = CompatibleUnion({2: x_hashed, 3: y_plain}), CompatibleUnion({1: y_hashed, 2: x_plain})
-    cases.append((one, other, one(selector=2, data=x_hashed(x=[1, 2])).encode_bytes()))
+    x, y = [type(base)('Option', (base,), {'__annotations__': {fkey: List[uint64, 4]}})
+            for base, fkey in ((ProgressiveContainer(active_fields=[1]), 'x'),
+                               (ProgressiveContainer(active_fields=[0, 1]), 'y'))]
+    one, other = CompatibleUnion({2: x, 3: y}), with_hash(CompatibleUnion({1: y, 2: x}), k)
+    cases.append((one, other, one(selector=2, data=x(x=[1, 2])).encode_bytes()))
     for typ, hashed, data in cases:
         for slot, other in permutations((typ, hashed)):
             decoded = slot.decode_bytes(data)
-            for hasher in (Hasher.default, k):
-                for got, expected in zip(nested(slot, hasher, decoded, other.decode_bytes(data)),
-                                         nested(slot, hasher, decoded, decoded)):
-                    assert same_nodes(got.get_backing(), expected.get_backing())
+            for got, expected in zip(nested(slot, slot._hasher, decoded, other.decode_bytes(data)),
+                                     nested(slot, slot._hasher, decoded, decoded)):
+                assert same_nodes(got.get_backing(), expected.get_backing())
 
-    # where only types of one chunk, which invoke no hash, differ in their function, the nodes are kept
-    for typ, hashed, data in ((List[Bytes32, 4], List[Bytes32(hash=k), 4], b'\x01' * 64),
-                              (Vector[Single, 3], Vector[with_hash(Single, k), 3], bytes(range(24))),
-                              (Single, with_hash(Single, k), bytes(range(8)))):
-        for one, other in permutations((typ, hashed)):
-            v = one.decode_bytes(data)
-            assert other.coerce_view(v).get_backing() is v.get_backing()
-    # and beside a field that is rehashed, the pairs over the other fields
-    quad = [type(Container)('Quad', (Container,), {'__annotations__': {'a': with_hash(Bytes48, h), 'b': uint64,
-                                                                       'c': uint64, 'd': uint64}})
-            for h in (Hasher.default, k)]
-    for one, other in permutations(quad):
-        v = one.decode_bytes(bytes(72))
-        assert other.coerce_view(v).get_backing().get_right() is v.get_backing().get_right()
+    # types of one chunk invoke no hash, so the nodes are kept
+    for one, other in permutations((Single, with_hash(Single, k))):
+        v = one.decode_bytes(bytes(range(8)))
+        assert other.coerce_view(v).get_backing() is v.get_backing()
 
     # a subclass that adds a field hashes as itself, also once its parent of one chunk is coerced
     parents = (Single, with_hash(Single, k))
@@ -568,20 +536,3 @@ def test_hashed_zero_chunks():
     c.change(1, uint64(6))
     u.change(1, uint64(6))
     assert type(built) is type(c.get_backing()) is type(u.get_backing()) is k.pair_node
-
-
-def test_eip_8526_vectors():
-    k = Hasher.keccak256
-    # Test Cases: a SHA-256 list of one Keccak-256 element, two zero chunks
-    t = List[ByteVector(hash=k)[64], 1](bytes(64))
-    assert t.get_backing().getter(Gindex(2)).merkle_root().hex() == \
-        'ad3228b676f7d3cd4284a5443f17f1962b36e491b30a40b2405849e597ba5fb5'
-    assert t.hash_tree_root().hex() == '69335a635977117abab65bb8c344f71463eb500380c8861f7fa81ecba782196e'
-    # the other way round: the SHA-256 element keeps its root; the zero chunks above it and the mix-in use Keccak-256
-    v = List(hash=k)[ByteVector[64], 4](bytes(64))
-    assert [v.get_backing().getter(Gindex(g)).merkle_root().hex() for g in (8, 5, 4, 2, 1)] == [
-        'f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b',
-        'ad3228b676f7d3cd4284a5443f17f1962b36e491b30a40b2405849e597ba5fb5',
-        '7298b933d58cf3cf14355044c24bb6777c58a1cbbb71dd4e72e859cef2b455f9',
-        'deaffebadde8ed0337d5bdc5b64905ba1f95cc8cd320c3dfc9516ff785ff4a27',
-        'ff2a12faced5f99d412248bc65acb6d631ee95cb13b5471cd8b19b3e00660f39']
