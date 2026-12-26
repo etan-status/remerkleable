@@ -44,14 +44,6 @@ remerkleable.core module
    :undoc-members:
    :show-inheritance:
 
-remerkleable.history module
----------------------------
-
-.. automodule:: remerkleable.history
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
 remerkleable.subtree module
 ---------------------------
 
