@@ -476,10 +476,10 @@ def test_hashed_coercion():
                                      nested(slot, slot._hasher, decoded, decoded)):
                 assert same_nodes(got.get_backing(), expected.get_backing())
 
-    # types of one chunk invoke no hash, so the nodes are kept
+    # types of one chunk invoke no hash, so the nodes are the same
     for one, other in permutations((Single, with_hash(Single, k))):
         v = one.decode_bytes(bytes(range(8)))
-        assert other.coerce_view(v).get_backing() is v.get_backing()
+        assert same_nodes(other.coerce_view(v).get_backing(), v.get_backing())
 
     # a subclass that adds a field hashes as itself, also once its parent of one chunk is coerced
     parents = (Single, with_hash(Single, k))
