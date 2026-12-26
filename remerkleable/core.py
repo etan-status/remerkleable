@@ -15,9 +15,16 @@ OFFSET_BYTE_LENGTH = 4
 
 V = TypeVar('V', bound="View")
 
+ChildTypes = Iterable[tuple[str, type['View'] | None]]
+
 
 class ViewMeta(_ProtocolMeta):
     __slots__ = ()
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        if (hasher := getattr(self, '_hasher', None)) is not None:  # basic types have none
+            assert_single_hash_func(self, hasher)
 
     def __truediv__(self, other) -> "Path":
         return Path.from_raw_path(anchor=cast(Type[View], self), path=[other])
@@ -109,17 +116,6 @@ def hash_shape(hasher: Hasher, shape: Any) -> Any:
     return shape if hasher.merkle_hash is Hasher.default.merkle_hash else (id(hasher.merkle_hash), shape)
 
 
-def type_children(typ: Any) -> Any:
-    if hasattr(typ, 'fields'):
-        return typ.fields().items()
-    if hasattr(typ, 'options'):
-        options = typ.options()
-        if isinstance(options, dict):  # by selector, as a Union's options by index
-            options = [options.get(k) for k in range(max(options) + 1)]
-        return [(f"option[{k}]", t) for k, t in enumerate(options)]
-    return (('[]', typ.element_cls()),) if hasattr(typ, 'element_cls') else ()
-
-
 def hash_funcs(typ: Any) -> Any:
     # getattr would find a base class's value, and an lru_cache would keep the class alive
     try:
@@ -128,7 +124,7 @@ def hash_funcs(typ: Any) -> Any:
         pass
     hasher = getattr(typ, '_hasher', None)
     funcs = None if hasher is None else (
-        id(hasher.merkle_hash), tuple(None if child is None else hash_funcs(child) for _, child in type_children(typ)))
+        id(hasher.merkle_hash), tuple(None if child is None else hash_funcs(child) for _, child in typ.type_children()))
     typ._hash_funcs = funcs
     return funcs
 
@@ -138,20 +134,11 @@ def same_hash_funcs(view_type: Any, typ: Any) -> bool:
 
 
 def assert_single_hash_func(typ: Any, hasher: Hasher) -> None:
-    found: PyList[str] = []
-
-    def walk(t: Any, path: str) -> None:
-        h = getattr(t, '_hasher', None)
-        if h is not None and h.merkle_hash is not hasher.merkle_hash:
-            found.append(f"{path or 'the type itself'} ({h!r})")
-        for name, child in type_children(t):
-            if child is not None:
-                walk(child, f"{path}.{name}" if path and name != '[]' else path + name)
-
-    walk(typ, '')
-    if len(found) > 0:
-        listed = ', '.join(found[:8]) + (f", and {len(found) - 8} more" if len(found) > 8 else '')
-        raise TypeError(f"{typ.__name__} is not Merkleized with {hasher!r} throughout: {listed}")
+    for name, t in (('', typ), *typ.type_children()):  # deeper ones were checked when declared
+        type_hasher = getattr(t, '_hasher', hasher)  # basic types have none
+        if type_hasher.merkle_hash is not hasher.merkle_hash:
+            where = f'{name}: ' if name else ''
+            raise TypeError(f'{where}{t.__name__} is Merkleized with {type_hasher!r}, not {hasher!r}')
 
 
 @runtime_checkable
@@ -197,6 +184,10 @@ class View(Protocol, metaclass=ViewMeta):
     @classmethod
     def type_repr(cls) -> str:
         ...
+
+    @classmethod
+    def type_children(cls) -> ChildTypes:
+        return ()  # basic types, and classes such as List before their brackets
 
     @classmethod
     @lru_cache(maxsize=None)

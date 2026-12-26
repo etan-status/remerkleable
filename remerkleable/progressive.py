@@ -13,9 +13,9 @@ import io
 from remerkleable.basic import boolean, byte, uint8, uint256
 from remerkleable.bitfields import BitsView, Bitvector, append_bit, deserialize_bits, pop_bit, serialize_bits
 from remerkleable.byte_arrays import RawBytesView
-from remerkleable.core import BackedView, BasicView, ObjParseException, ObjType, View, ViewHook, ViewMeta, \
-    OFFSET_BYTE_LENGTH, FixedByteLengthViewHelper, chunk_to_int, pack_bits_to_chunks, pack_bytes_to_chunks, \
-    hash_composite, hash_keyword, hash_shape, same_hash_funcs
+from remerkleable.core import BackedView, BasicView, ChildTypes, FixedByteLengthViewHelper, ObjParseException, ObjType, \
+    View, ViewHook, ViewMeta, OFFSET_BYTE_LENGTH, \
+    chunk_to_int, hash_composite, hash_keyword, hash_shape, pack_bits_to_chunks, pack_bytes_to_chunks, same_hash_funcs
 from remerkleable.complex import Container, Fields, MonoSubtreeView, \
     append_view, create_readonly_iter, get_field_val_repr, pop_and_summarize
 from remerkleable.readonly_iters import BitfieldIter, NodeIter
@@ -141,6 +141,10 @@ class ProgressiveList(MonoSubtreeView):
             @classmethod
             def element_cls(cls) -> Type[View]:
                 return element_type
+
+            @classmethod
+            def type_children(cls) -> ChildTypes:
+                return (('element', cls.element_cls()),)
 
         ProgressiveListView.__name__ = ProgressiveListView.type_repr()
         return ProgressiveListView
@@ -292,8 +296,8 @@ class ProgressiveByteList(RawBytesView, FixedByteLengthViewHelper, View):
         return super().__new__(cls, *args, **kwargs)
 
     @classmethod
-    def element_cls(cls) -> Type[View]:
-        return byte  # listed as the type's child, so hash_funcs is that of ProgressiveList[byte]
+    def type_children(cls) -> ChildTypes:
+        return (('element', byte),)  # so hash_funcs is that of ProgressiveList[byte]
 
     @classmethod
     def default_bytes(cls) -> bytes:
@@ -862,6 +866,11 @@ class CompatibleUnion(BackedView):
                     node = selected_type.default_node()
                 backing = cls._hasher.pair_node(node, uint8(selector).get_backing())
                 return BackedView.__new__(cls, backing=backing, hook=hook, **kwargs)
+
+            @classmethod
+            def type_children(cls) -> ChildTypes:
+                options = cls.options()  # by selector, as a Union's options by index
+                return [(f'option[{k}]', options.get(uint8(k))) for k in range(max(options) + 1)]
 
         CompatibleUnionView.__name__ = CompatibleUnionView.type_repr()
         return CompatibleUnionView
