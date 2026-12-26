@@ -40,7 +40,6 @@ Features
         - Byte length for fixed-length types
         - Output byte length for a value, without serializing
     - **Navigation**: construct paths from types, and convert to generalized indices.
-    - **History**: traverse a sequence of nodes, and get the changelog for a given subtree location.
 
 Project Links
 --------------
