@@ -1010,7 +1010,7 @@ class Container(_ContainerBase):
             try:
                 i = self.__class__._field_indices[item]
             except KeyError:
-                raise AttributeError(f"unknown attribute {item}")
+                raise AttributeError(f"unknown attribute {item}") from None
             return super().get(i)
 
     def __setattr__(self, key, value):
@@ -1020,7 +1020,7 @@ class Container(_ContainerBase):
             try:
                 i = self.__class__._field_indices[key]
             except KeyError:
-                raise AttributeError(f"unknown attribute {key}")
+                raise AttributeError(f"unknown attribute {key}") from None
             super().set(i, value)
 
     def __repr__(self):
@@ -1125,7 +1125,7 @@ class Container(_ContainerBase):
         try:
             field_index = list(fields.keys()).index(key)
         except ValueError:  # list.index raises ValueError if the element (a key here) is missing
-            raise KeyError
+            raise KeyError(key) from None
         return to_gindex(field_index, cls.tree_depth())
 
     @classmethod
