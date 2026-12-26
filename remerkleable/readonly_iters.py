@@ -4,7 +4,7 @@ from remerkleable.tree import Node, Root, RootNode
 from remerkleable.settings import ZERO_ROOT
 
 
-class BitfieldIter(object):
+class BitfieldIter:
     """Iterates a subtree by traversing it with a stack (thus readonly), returning bits"""
 
     anchor: Node
@@ -97,7 +97,7 @@ class BitfieldIter(object):
         return el
 
 
-class PackedIter(object):
+class PackedIter:
     """Iterates a subtree by traversing it with a stack (thus readonly), returning the unpacked elements"""
 
     anchor: Node
@@ -195,7 +195,7 @@ class PackedIter(object):
         return el
 
 
-class NodeIter(object):
+class NodeIter:
     """Iterates a subtree by traversing it with a stack (thus readonly), returning the bottom nodes"""
 
     anchor: Node

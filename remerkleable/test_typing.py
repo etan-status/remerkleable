@@ -2,14 +2,14 @@
 
 import pytest  # type: ignore
 
-from typing import Any, Dict, Optional, Type
+from typing import Any, Dict, Type
 from random import Random
 
 from remerkleable.complex import Container, Vector, List
 from remerkleable.basic import boolean, bit, uint, byte, uint8, uint16, uint32, uint64, uint128, uint256,\
     OperationNotSupported
 from remerkleable.bitfields import Bitvector, Bitlist
-from remerkleable.byte_arrays import ByteList, ByteVector, Bytes1, Bytes4, Bytes8, Bytes32, Bytes48, Bytes96
+from remerkleable.byte_arrays import ByteList, ByteVector, Bytes32, Bytes48
 from remerkleable.core import BasicView, Path, View
 from remerkleable.progressive import CompatibleUnion, ProgressiveBitlist, ProgressiveByteList, ProgressiveContainer, \
     ProgressiveList

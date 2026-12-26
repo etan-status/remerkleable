@@ -19,7 +19,7 @@ V = TypeVar('V', bound=View)
 
 
 def decode_offset(stream: BinaryIO) -> uint32:
-    return cast(uint32, uint32.deserialize(stream, OFFSET_BYTE_LENGTH))
+    return uint32.deserialize(stream, OFFSET_BYTE_LENGTH)
 
 
 def encode_offset(stream: BinaryIO, offset: int):
@@ -331,7 +331,7 @@ class MonoSubtreeView(ColSequence, ComplexView):
             offset = OFFSET_BYTE_LENGTH * self.length()  # the offsets are part of the fixed-size-bytes prologue
             for v in self:
                 encode_offset(stream, offset)
-                offset += cast(View, v).serialize(temp_dyn_stream)
+                offset += v.serialize(temp_dyn_stream)
             temp_dyn_stream.seek(0)
             stream.write(temp_dyn_stream.read(offset))
             return offset
@@ -514,7 +514,7 @@ class List(MonoSubtreeView):
         if elem_cls.is_fixed_byte_length():
             return elem_cls.type_byte_length() * self.length()
         else:
-            return sum(OFFSET_BYTE_LENGTH + cast(View, el).value_byte_length() for el in iter(self))
+            return sum(OFFSET_BYTE_LENGTH + el.value_byte_length() for el in iter(self))
 
     def append(self, v: View):
         ll = self.length()
@@ -761,7 +761,7 @@ class Vector(MonoSubtreeView):
         if self.__class__.is_fixed_byte_length():
             return self.__class__.type_byte_length()
         else:
-            return sum(OFFSET_BYTE_LENGTH + cast(View, el).value_byte_length() for el in iter(self))
+            return sum(OFFSET_BYTE_LENGTH + el.value_byte_length() for el in iter(self))
 
     def __repr__(self):
         return self._repr_sequence()
@@ -1100,7 +1100,7 @@ class Container(_ContainerBase):
                 v.serialize(stream)
             else:
                 encode_offset(stream, written)
-                written += v.serialize(temp_dyn_stream)  # type: ignore
+                written += v.serialize(temp_dyn_stream)
         if not is_fixed_size:
             temp_dyn_stream.seek(0)
             stream.write(temp_dyn_stream.read(written))

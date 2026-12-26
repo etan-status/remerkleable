@@ -314,9 +314,7 @@ class uint256(uint):
 
 class bit(boolean):
     __slots__ = ()
-    pass
 
 
 class byte(uint8):
     __slots__ = ()
-    pass

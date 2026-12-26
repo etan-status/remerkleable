@@ -2,7 +2,7 @@
 
 # flake8:noqa E501  Ignore long lines, some test cases are just inherently long
 
-from typing import Iterable, List as PyList, Optional, Type
+from typing import Iterable, List as PyList, Type
 import io
 from remerkleable.complex import Container, Vector, List
 from remerkleable.basic import boolean, bit, byte, uint8, uint16, uint32, uint64, uint128, uint256
