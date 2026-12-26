@@ -116,7 +116,7 @@ def zero_node(depth: int) -> "RootNode":
     return RootNode(zero_hashes[depth])
 
 
-class Hasher(object):
+class Hasher:
     """Hashes bytes, and builds the nodes of trees that are Merkleized with one hash function."""
 
     __slots__ = 'name', 'hash', 'merkle_hash', 'zero_hashes', 'bytes_per_chunk', 'pair_node', 'root_node'

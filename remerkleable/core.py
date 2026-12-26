@@ -1,14 +1,13 @@
 from functools import lru_cache
-from typing import Callable, Dict, List as PyList, Optional, Any, cast, List as PyList, BinaryIO,\
-    Tuple, TypeVar, Type, Protocol, runtime_checkable, Union
+from typing import Any, BinaryIO, Callable, Dict, Iterable, List as PyList, Optional, Protocol, Tuple, Type, TypeVar, \
+    Union, cast, runtime_checkable
 
 # noinspection PyUnresolvedReferences
-from typing import _ProtocolMeta  # type: ignore
+from typing import _ProtocolMeta
 
 from remerkleable.tree import Node, Root, RootNode, zero_node, concat_gindices, Gindex, Hasher
 from remerkleable.settings import ENDIANNESS
 from itertools import zip_longest
-from typing import Iterable, Tuple
 
 OFFSET_BYTE_LENGTH = 4
 
@@ -37,7 +36,7 @@ class ObjParseException(Exception):
     pass
 
 
-class Path(object):
+class Path:
     anchor: Type["View"]
     path: PyList[Tuple[Any, Type["View"]]]  # (key, type) tuples.
     __slots__ = 'anchor', 'path'
@@ -302,7 +301,7 @@ class BackedView(View):
     def __new__(cls, backing: Optional[Node] = None, hook: Optional[ViewHook] = None, **kwargs):
         if backing is None:
             backing = cls.default_node()
-        out = super().__new__(cls, **kwargs)  # type: ignore
+        out = super().__new__(cls, **kwargs)
         out._backing = backing
         out._hook = hook
         return out
