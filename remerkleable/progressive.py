@@ -552,6 +552,7 @@ def iter_progressive_container(backing: Node, active_fields: Sequence[Literal[0,
 
 class ProgressiveContainer(Container):
     _active_fields: Sequence[Literal[0, 1]]
+    _active_fields_node: Node
     _field_indices: Dict[str, int]
     __slots__ = '_active_fields', '_field_indices'
 
@@ -611,6 +612,7 @@ class ProgressiveContainer(Container):
                         field_index += 1
                     cls._field_indices[fkey] = field_index
                     field_index += 1
+                cls._active_fields_node = Bitvector[256](list(active_fields) + [0] * (256 - len(active_fields))).get_backing()
 
             def __new__(cls, *, backing: Optional[Node] = None, hook: Optional[ViewHook] = None, **kwargs):
                 if backing is not None:
@@ -639,7 +641,7 @@ class ProgressiveContainer(Container):
 
                 backing = cls._hasher.pair_node(
                     subtree_fill_progressive(input_nodes, hasher=cls._hasher),
-                    Bitvector[256](list(active_fields) + [0] * (256 - len(active_fields))).get_backing(),
+                    cls._active_fields_node,
                 )
                 return Container.__new__(cls, backing=backing, hook=hook, **kwargs)
 
@@ -674,7 +676,7 @@ class ProgressiveContainer(Container):
             field_index += 1
         return cls._hasher.pair_node(
             subtree_fill_progressive(input_nodes, hasher=cls._hasher),
-            Bitvector[256](list(active_fields) + [0] * (256 - len(active_fields))).get_backing(),
+            cls._active_fields_node,
         )
 
     def active_fields(self) -> Bitvector[256]:
