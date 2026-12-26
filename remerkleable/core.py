@@ -383,6 +383,10 @@ def pack_ints_to_chunks(items: Iterable[int], items_per_chunk: int) -> PyList[No
             for chunk_elems in grouper(items, items_per_chunk, fillvalue=0)]
 
 
+def chunk_to_int(chunk: Node) -> int:
+    return int.from_bytes(chunk.root, byteorder=ENDIANNESS)
+
+
 def bits_to_byte_int(byte: Tuple[bool, bool, bool, bool, bool, bool, bool, bool]) -> int:
     return sum([byte[i] << i for i in range(0, 8)])
 

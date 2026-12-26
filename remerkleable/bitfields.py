@@ -1,9 +1,9 @@
 from functools import lru_cache
-from typing import cast, BinaryIO, List as PyList, Any, Tuple, TypeVar, Type
+from typing import BinaryIO, List as PyList, Any, Tuple, TypeVar, Type
 from collections.abc import Iterable, Sequence as ColSequence
 import io
 from remerkleable.core import BackedView, FixedByteLengthViewHelper, \
-    pack_bits_to_chunks, View, ObjType, ObjParseException, hash_composite, hash_keyword, hash_shape
+    chunk_to_int, pack_bits_to_chunks, View, ObjType, ObjParseException, hash_composite, hash_keyword, hash_shape
 from remerkleable.tree import Node, zero_node, Gindex, to_gindex, Link, RootNode, NavigationError,\
     Root, subtree_fill_to_contents, subtree_fill_to_length, get_depth
 from remerkleable.basic import boolean, uint256
@@ -290,9 +290,7 @@ class Bitlist(BitsView):
         return (cls.limit() + 7 + 1) // 8
 
     def length(self) -> int:
-        ll_node = super().get_backing().get_right()
-        ll = cast(uint256, uint256.view_from_backing(node=ll_node, hook=None))
-        return int(ll)
+        return chunk_to_int(super().get_backing().get_right())
 
     def append(self, v: boolean):
         ll = self.length()
