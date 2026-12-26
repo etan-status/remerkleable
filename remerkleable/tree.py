@@ -109,7 +109,7 @@ class Node(Protocol):
         return self.merkle_root()
 
     def merkle_root(self) -> Root:
-        raise
+        raise NotImplementedError
 
 
 def zero_node(depth: int) -> "RootNode":
