@@ -1,8 +1,9 @@
-from typing import cast, Sequence, Any, BinaryIO, Optional, TypeVar, Type, Union as PyUnion
+from typing import Sequence, Any, BinaryIO, Optional, TypeVar, Type, Union as PyUnion
 from functools import lru_cache
 from textwrap import indent
 import io
-from remerkleable.core import View, BackedView, ViewHook, ObjType, hash_composite, hash_keyword, hash_shape
+from remerkleable.core import View, BackedView, ViewHook, ObjType, chunk_to_int, \
+    hash_composite, hash_keyword, hash_shape
 from remerkleable.basic import uint256
 from remerkleable.tree import Node, zero_node, Gindex
 from remerkleable.tree import LEFT_GINDEX, RIGHT_GINDEX
@@ -103,7 +104,7 @@ class Union(BackedView):
 
     def selector(self) -> int:
         selector_node = super().get_backing().get_right()
-        selector = int(cast(uint256, uint256.view_from_backing(node=selector_node, hook=None)))
+        selector = chunk_to_int(selector_node)
         option_count = len(self.__class__.options())
         if selector >= option_count:
             raise KeyError(f"union selector was {selector}, expected less than {option_count}")

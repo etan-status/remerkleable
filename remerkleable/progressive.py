@@ -14,8 +14,8 @@ from remerkleable.basic import boolean, byte, uint8, uint256
 from remerkleable.bitfields import BitsView, Bitvector, append_bit, deserialize_bits, pop_bit, serialize_bits
 from remerkleable.byte_arrays import RawBytesView
 from remerkleable.core import BackedView, BasicView, ObjParseException, ObjType, View, ViewHook, ViewMeta, \
-    OFFSET_BYTE_LENGTH, FixedByteLengthViewHelper, pack_bits_to_chunks, pack_bytes_to_chunks, hash_composite, \
-    hash_keyword, hash_shape, same_hash_funcs
+    OFFSET_BYTE_LENGTH, FixedByteLengthViewHelper, chunk_to_int, pack_bits_to_chunks, pack_bytes_to_chunks, \
+    hash_composite, hash_keyword, hash_shape, same_hash_funcs
 from remerkleable.complex import Container, Fields, MonoSubtreeView, \
     append_view, create_readonly_iter, get_field_val_repr, pop_and_summarize
 from remerkleable.readonly_iters import BitfieldIter, NodeIter
@@ -146,7 +146,7 @@ class ProgressiveList(MonoSubtreeView):
         return ProgressiveListView
 
     def length(self) -> int:
-        return int(uint256.view_from_backing(self.get_backing().get_right()))
+        return chunk_to_int(self.get_backing().get_right())
 
     def value_byte_length(self) -> int:
         elem_cls = self.__class__.element_cls()
@@ -310,7 +310,7 @@ class ProgressiveByteList(RawBytesView, FixedByteLengthViewHelper, View):
 
     @classmethod
     def view_from_backing(cls: Type[PBL], node: Node, hook: Optional[ViewHook[PBL]] = None) -> PBL:
-        length = int(uint256.view_from_backing(node.get_right()))
+        length = chunk_to_int(node.get_right())
         chunk_count = (length + 31) // 32
         chunks: PyList[bytes] = []
         contents_node, depth = node.get_left(), 0
@@ -440,7 +440,7 @@ class ProgressiveBitlist(BitsView):
         return 1 << 32  # Essentially unbounded, limited by offsets if nested
 
     def length(self) -> int:
-        return int(uint256.view_from_backing(self.get_backing().get_right()))
+        return chunk_to_int(self.get_backing().get_right())
 
     def append(self, v: boolean):
         ll = self.length()

@@ -4,7 +4,7 @@ from types import GeneratorType
 from remerkleable.tree import Node, RootNode, Root, subtree_fill_to_contents, get_depth, to_gindex, \
     subtree_fill_to_length, Gindex, Hasher
 from remerkleable.core import View, ViewHook, zero_node, FixedByteLengthViewHelper, pack_bytes_to_chunks, ObjType, \
-    ObjParseException, hash_composite, hash_keyword, hash_shape
+    ObjParseException, chunk_to_int, hash_composite, hash_keyword, hash_shape
 from remerkleable.basic import byte, uint256
 
 
@@ -233,7 +233,7 @@ class ByteList(RawBytesView, FixedByteLengthViewHelper, View):
     def view_from_backing(cls: Type[BL], node: Node, hook: Optional[ViewHook] = None) -> BL:
         contents_depth = cls.contents_depth()
         contents_node = node.get_left()
-        length = uint256.view_from_backing(node.get_right())
+        length = chunk_to_int(node.get_right())
         if length > cls.limit():
             raise Exception("ByteList backing declared length exceeds limit")
         if contents_depth == 0:

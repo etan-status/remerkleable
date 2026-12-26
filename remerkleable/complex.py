@@ -6,7 +6,8 @@ from collections.abc import Sequence as ColSequence
 from itertools import chain
 import io
 from remerkleable.core import View, BasicView, OFFSET_BYTE_LENGTH, ViewHook, \
-    ObjType, ObjParseException, hash_composite, hash_keyword, hash_shape, hash_funcs, same_hash_funcs, type_children
+    ObjType, ObjParseException, chunk_to_int, hash_composite, hash_keyword, hash_shape, hash_funcs, \
+    same_hash_funcs, type_children
 from remerkleable.basic import uint256, uint8, uint32
 from remerkleable.bitfields import Bitlist, Bitvector
 from remerkleable.byte_arrays import ByteList, ByteVector
@@ -170,7 +171,7 @@ def rehash(typ: Any, source: Any, node: Node) -> Node:
         elem_cls, source_elem_cls = typ.element_cls(), source.element_cls()
         return rehash_contents(hasher, node, typ.tree_depth(), typ.vector_length(),
                                lambda i, elem_node: rehash(elem_cls, source_elem_cls, elem_node))
-    length = int(cast(uint256, uint256.view_from_backing(node=node.get_right(), hook=None)))
+    length = chunk_to_int(node.get_right())
     leaf: Optional[Callable[[int, Node], Node]] = None
     if ByteList in mro:
         count = (length + 31) // 32
@@ -503,9 +504,7 @@ class List(MonoSubtreeView):
         return SpecialListView
 
     def length(self) -> int:
-        ll_node = super().get_backing().get_right()
-        ll = cast(uint256, uint256.view_from_backing(node=ll_node, hook=None))
-        return int(ll)
+        return chunk_to_int(super().get_backing().get_right())
 
     def value_byte_length(self) -> int:
         elem_cls = self.__class__.element_cls()
