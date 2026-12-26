@@ -1,4 +1,4 @@
-from hashlib import sha3_256
+from hashlib import sha3_256, sha512
 from io import BytesIO
 from itertools import permutations
 from random import Random
@@ -21,6 +21,31 @@ from remerkleable.tree import Gindex, Hasher, Keccak256PairNode, Keccak256RootNo
 from remerkleable.union import Union
 
 
+def wide_hash(data: bytes) -> bytes:
+    return sha512(data).digest()[:40]
+
+
+def wide_merkle_hash(left: Root, right: Root) -> Root:
+    assert len(left) == len(right) == 40
+    return Root(wide_hash(left + right))
+
+
+wide_zero_hashes: PyList[Root] = [Root(b'\x00' * 40)]
+for _ in range(64):
+    wide_zero_hashes.append(wide_merkle_hash(wide_zero_hashes[-1], wide_zero_hashes[-1]))
+
+
+class WidePairNode(PairNode):
+    __slots__ = ()
+
+
+class WideRootNode(RootNode):
+    __slots__ = ()
+
+
+WIDE = Hasher('wide', wide_hash, wide_merkle_hash, wide_zero_hashes, WidePairNode, WideRootNode)
+
+
 def test_hashers():
     assert [repr(h) for h in (Hasher.default, Hasher.sha256, Hasher.keccak256)] == \
         ['Hasher.default', 'Hasher.sha256', 'Hasher.keccak256']
@@ -29,6 +54,7 @@ def test_hashers():
     assert (Hasher.keccak256.pair_node, Hasher.keccak256.root_node) == (Keccak256PairNode, Keccak256RootNode)
     assert (Hasher.default.hash, Hasher.sha256.hash, Hasher.keccak256.hash) == (hash_function, sha256_hash, keccak256_hash)
     assert Hasher.default.zero_hashes == Hasher.sha256.zero_hashes
+    assert [h.bytes_per_chunk for h in (Hasher.default, Hasher.sha256, Hasher.keccak256, WIDE)] == [32, 32, 32, 40]
     h = Hasher.keccak256
     # SHA-256 and Keccak-256 of 64 zero bytes, the latter EIP-8526's test case
     assert Hasher.sha256.zero_hashes[1].hex() == 'f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b'
@@ -72,6 +98,16 @@ def test_hashers_expand():
             written = tree.setter(Gindex(target + (1 << depth)), expand=True)(chunk)
             assert written.merkle_root() == outer.merkle_hash(expected, outer.zero_hashes[depth])
             assert type(written.get_left()) is inner.pair_node
+
+
+def test_hashers_wide():
+    a, b = RootNode(Root(b'\x01' * 40)), RootNode(Root(b'\x02' * 40))
+    assert WIDE.pair_node(a, b).merkle_root() == WIDE.hash(b'\x01' * 40 + b'\x02' * 40)
+    assert WIDE.zero_node(1).merkle_root() == WIDE.hash(bytes(80))
+    # below a zero subtree, which expands with nodes of its size
+    written = WIDE.zero_node(2).setter(Gindex(5), expand=True)(b)
+    assert written.merkle_root() == WIDE.hash(WIDE.hash(bytes(40) + b'\x02' * 40) + WIDE.hash(bytes(80)))
+    assert written.getter(Gindex(4)).root == bytes(40)
 
 
 def test_hasher_binding():

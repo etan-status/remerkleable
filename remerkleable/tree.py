@@ -119,12 +119,13 @@ def zero_node(depth: int) -> "RootNode":
 class Hasher(object):
     """Hashes bytes, and builds the nodes of trees that are Merkleized with one hash function."""
 
-    __slots__ = 'name', 'hash', 'merkle_hash', 'zero_hashes', 'pair_node', 'root_node'
+    __slots__ = 'name', 'hash', 'merkle_hash', 'zero_hashes', 'bytes_per_chunk', 'pair_node', 'root_node'
 
     name: str
     hash: Callable[[bytes], bytes]
     merkle_hash: Callable[[Root, Root], Root]
     zero_hashes: List[Root]
+    bytes_per_chunk: int
     pair_node: Type["PairNode"]
     root_node: Type["RootNode"]
 
@@ -141,6 +142,7 @@ class Hasher(object):
         self.hash = hash
         self.merkle_hash = merkle_hash
         self.zero_hashes = zero_hashes
+        self.bytes_per_chunk = len(zero_hashes[0])
         self.pair_node = pair_node
         self.root_node = root_node
         pair_node.hasher = self
