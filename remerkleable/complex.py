@@ -871,6 +871,7 @@ def get_field_val_repr(self: View, fkey: str, ftype: Type[View]) -> str:
 
 class Container(_ContainerBase):
     _field_indices: Dict[str, int]
+    _tree_depth = 0
     __slots__ = '_field_indices'
 
     def __new__(cls, *args, backing: Optional[Node] = None, hook: Optional[ViewHook] = None,
@@ -910,6 +911,7 @@ class Container(_ContainerBase):
     def __init_subclass__(cls, *args, **kwargs):
         super().__init_subclass__(*args, **kwargs)
         cls._field_indices = {fkey: i for i, fkey in enumerate(cls.fields())}
+        cls._tree_depth = get_depth(len(cls._field_indices))
         if len(cls._field_indices) == 0 and '_hasher' not in cls.__dict__:  # Container(hash=...) has no fields
             raise Exception(f"Container {cls.__name__} must have at least one field!")
 
@@ -966,7 +968,7 @@ class Container(_ContainerBase):
 
     @classmethod
     def tree_depth(cls) -> int:
-        return get_depth(len(cls.fields()))
+        return cls._tree_depth
 
     @classmethod
     def item_elem_cls(cls, i: int) -> Type[View]:
