@@ -561,6 +561,11 @@ def iter_progressive_container(backing: Node, active_fields: Sequence[Literal[0,
         tree_depth += 2
 
 
+@lru_cache(maxsize=None)
+def active_fields_type(hasher: Hasher) -> Type[Bitvector]:
+    return Bitvector(hash=hasher)[8 * hasher.bytes_per_chunk]
+
+
 class ProgressiveContainer(Container):
     _active_fields: Sequence[Literal[0, 1]]
     _active_fields_node: Node
@@ -601,12 +606,13 @@ class ProgressiveContainer(Container):
                     raise TypeError(
                         f'`active_fields` count of 1 entries ({sum(active_fields)}) must match number of fields ({len(cls.fields())}): '
                         f'`{cls.__name__}(ProgressiveContainer(active_fields={active_fields}))`')
-                if len(active_fields) > 256:
+                bits_per_chunk = 8 * cls._hasher.bytes_per_chunk
+                if len(active_fields) > bits_per_chunk:
                     raise TypeError(
-                        f'`active_fields` cannot have more than 256 entries: '
+                        f'`active_fields` cannot have more than {bits_per_chunk} entries: '
                         f'`{cls.__name__}(ProgressiveContainer(active_fields={active_fields}))`')
-                if len(active_fields) >= 256 and 'more' not in cls.fields():
-                    # A `ProgressiveContainer` cannot have more than 256 fields across iterations.
+                if len(active_fields) >= bits_per_chunk and 'more' not in cls.fields():
+                    # A `ProgressiveContainer` cannot have more than `bits_per_chunk` fields across iterations.
                     # A `more` field is recommended to enable introducing additional fields
                     raise TypeError(
                         f'`active_fields` at capacity but no `more` field present: '
@@ -623,7 +629,8 @@ class ProgressiveContainer(Container):
                         field_index += 1
                     cls._field_indices[fkey] = field_index
                     field_index += 1
-                cls._active_fields_node = Bitvector[256](list(active_fields) + [0] * (256 - len(active_fields))).get_backing()
+                cls._active_fields_node = active_fields_type(cls._hasher)(
+                    list(active_fields) + [0] * (bits_per_chunk - len(active_fields))).get_backing()
 
             def __new__(cls, *, backing: Optional[Node] = None, hook: Optional[ViewHook] = None, **kwargs):
                 if backing is not None:
@@ -690,9 +697,9 @@ class ProgressiveContainer(Container):
             cls._active_fields_node,
         )
 
-    def active_fields(self) -> Bitvector[256]:
+    def active_fields(self) -> Bitvector:
         active_fields_node = super().get_backing().get_right()
-        return Bitvector[256].view_from_backing(active_fields_node)
+        return active_fields_type(self.__class__._hasher).view_from_backing(active_fields_node)
 
     @classmethod
     def chunk_to_gindex(cls, chunk_i: int) -> Gindex:
@@ -726,7 +733,7 @@ class ProgressiveContainer(Container):
     @classmethod
     def navigate_type(cls, key: Any) -> Type[View]:
         if key == '__active_fields__':
-            return Bitvector[256]
+            return active_fields_type(cls._hasher)
         return cls.fields()[key]
 
     @classmethod

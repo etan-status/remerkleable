@@ -461,6 +461,34 @@ def test_wide_bits():
         assert vec.default_node().merkle_root() == z[vec.tree_depth()] and built_by(vec.default_node(), WIDE)
 
 
+def test_wide_active_fields():
+    for hasher, limit in ((Hasher.default, 256), (WIDE, 320)):
+        size = hasher.bytes_per_chunk
+        one, last_bit = Root(b'\x01'.ljust(size, b'\x00')), Root(b'\x80'.rjust(size, b'\x00'))
+        at_limit: Any = [0] * (limit - 1) + [1]
+
+        class Full(ProgressiveContainer(active_fields=at_limit, hash=hasher)):
+            more: uint8
+
+        v = Full(more=1)
+        fields_root = merkleize_progressive([hasher.zero_hashes[0]] * (limit - 1) + [one], hasher)
+        assert v.hash_tree_root() == hasher.merkle_hash(fields_root, last_bit) and built_by(v.get_backing(), hasher)
+        assert v.get_backing().getter((Full / 'more').gindex()).root == one
+        assert list(v.active_fields()) == at_limit
+        assert (Full / '__active_fields__').navigate_type() is type(v.active_fields())
+        assert Full().hash_tree_root() == Full.default_node().merkle_root()
+
+        class OneLeft(ProgressiveContainer(active_fields=at_limit[1:], hash=hasher)):
+            x: uint8
+
+        with pytest.raises(TypeError, match='no `more` field present'):
+            class NoMore(ProgressiveContainer(active_fields=at_limit, hash=hasher)):
+                x: uint8
+        with pytest.raises(TypeError, match=f'cannot have more than {limit} entries'):
+            class TooMany(ProgressiveContainer(active_fields=[0] + at_limit, hash=hasher)):
+                more: uint8
+
+
 def test_hash_shapes():
     k = Hasher.keccak256
 
