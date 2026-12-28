@@ -317,7 +317,8 @@ class ProgressiveByteList(RawBytesView, FixedByteLengthViewHelper, View):
     @classmethod
     def view_from_backing(cls: Type[PBL], node: Node, hook: Optional[ViewHook[PBL]] = None) -> PBL:
         length = chunk_to_int(node.get_right())
-        chunk_count = (length + 31) // 32
+        bytes_per_chunk = cls._hasher.bytes_per_chunk
+        chunk_count = (length + bytes_per_chunk - 1) // bytes_per_chunk
         chunks: PyList[bytes] = []
         contents_node, depth = node.get_left(), 0
         while chunk_count > 0:
@@ -329,9 +330,10 @@ class ProgressiveByteList(RawBytesView, FixedByteLengthViewHelper, View):
         return cls.decode_bytes(b"".join(chunks)[:length])
 
     def get_backing(self) -> Node:
-        return self.__class__._hasher.pair_node(
-            subtree_fill_progressive(pack_bytes_to_chunks(self), hasher=self.__class__._hasher),
-            self.__class__._hasher.pad_leaf(uint256(len(self)).get_backing())
+        hasher = self.__class__._hasher
+        return hasher.pair_node(
+            subtree_fill_progressive(pack_bytes_to_chunks(self, hasher), hasher=hasher),
+            hasher.pad_leaf(uint256(len(self)).get_backing())
         )
 
     @classmethod
@@ -348,7 +350,7 @@ class ProgressiveByteList(RawBytesView, FixedByteLengthViewHelper, View):
     def key_to_static_gindex(cls, key: Any) -> Gindex:
         if key < 0:
             raise KeyError
-        chunk_i = key // 32
+        chunk_i = key // cls._hasher.bytes_per_chunk
         gindex, _, _ = to_gindex_progressive(chunk_i)
         return gindex
 

@@ -396,9 +396,10 @@ def pack_byte_ints_to_chunks(items: Iterable[int]) -> PyList[Node]:
             for chunk_bytes in grouper(items, 32, fillvalue=0)]
 
 
-def pack_bytes_to_chunks(bytez: bytes) -> PyList[Node]:
-    full_chunks_byte_len = (len(bytez) >> 5) << 5
-    out: PyList[Node] = [RootNode(Root(bytez[i:i+32])) for i in range(0, full_chunks_byte_len, 32)]
+def pack_bytes_to_chunks(bytez: bytes, hasher: Hasher) -> PyList[Node]:
+    bytes_per_chunk = hasher.bytes_per_chunk
+    full_chunks_byte_len = len(bytez) // bytes_per_chunk * bytes_per_chunk
+    out: PyList[Node] = [RootNode(Root(bytez[i:i+bytes_per_chunk])) for i in range(0, full_chunks_byte_len, bytes_per_chunk)]
     if len(bytez) != full_chunks_byte_len:
-        out.append(RootNode(Root(bytez[full_chunks_byte_len:] + (b"\x00" * (32 - (len(bytez) - full_chunks_byte_len))))))
+        out.append(hasher.pad_leaf(RootNode(Root(bytez[full_chunks_byte_len:]))))
     return out

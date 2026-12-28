@@ -3,7 +3,7 @@ from typing import Optional, Any, TypeVar, Type, BinaryIO
 from types import GeneratorType
 from remerkleable.tree import Node, RootNode, Root, subtree_fill_to_contents, get_depth, to_gindex, \
     subtree_fill_to_length, Gindex, Hasher
-from remerkleable.core import View, ViewHook, zero_node, FixedByteLengthViewHelper, pack_bytes_to_chunks, ObjType, \
+from remerkleable.core import View, ViewHook, FixedByteLengthViewHelper, pack_bytes_to_chunks, ObjType, \
     ObjParseException, chunk_to_int, hash_composite, hash_keyword, hash_shape
 from remerkleable.basic import byte, uint256
 
@@ -92,16 +92,17 @@ class ByteVector(RawBytesView, FixedByteLengthViewHelper, View):
         return out
 
     def __class_getitem__(cls, length) -> Type["ByteVector"]:
-        chunk_count = (length + 31) // 32
-        tree_depth = get_depth(chunk_count)
         hasher = cls._hasher
+        bytes_per_chunk = hasher.bytes_per_chunk
+        chunk_count = (length + bytes_per_chunk - 1) // bytes_per_chunk
+        tree_depth = get_depth(chunk_count)
 
         class SpecialByteVectorView(ByteVector):
             _hasher = hasher
 
             @classmethod
             def default_node(cls) -> Node:
-                return subtree_fill_to_length(zero_node(0), tree_depth, chunk_count, cls._hasher)
+                return subtree_fill_to_length(RootNode(cls._hasher.zero_hashes[0]), tree_depth, chunk_count, cls._hasher)
 
             @classmethod
             def tree_depth(cls) -> int:
@@ -138,18 +139,20 @@ class ByteVector(RawBytesView, FixedByteLengthViewHelper, View):
         if depth == 0:
             return cls.decode_bytes(node.merkle_root()[:byte_len])
         else:
-            chunk_count = (byte_len + 31) // 32
+            bytes_per_chunk = cls._hasher.bytes_per_chunk
+            chunk_count = (byte_len + bytes_per_chunk - 1) // bytes_per_chunk
             chunks = [node.getter(to_gindex(i, depth)) for i in range(chunk_count)]
             bytez = b"".join(ch.merkle_root() for ch in chunks)[:byte_len]
             return cls.decode_bytes(bytez)
 
     def get_backing(self) -> Node:
-        if len(self) == 32:  # super common case, optimize for it
+        hasher = self.__class__._hasher
+        if len(self) == hasher.bytes_per_chunk:  # super common case, optimize for it
             return RootNode(Root(self))
-        elif len(self) < 32:
-            return RootNode(Root(self + b"\x00" * (32 - len(self))))
+        elif len(self) < hasher.bytes_per_chunk:
+            return hasher.pad_leaf(RootNode(Root(self)))
         else:
-            return subtree_fill_to_contents(pack_bytes_to_chunks(self), self.__class__.tree_depth(), self.__class__._hasher)
+            return subtree_fill_to_contents(pack_bytes_to_chunks(self, hasher), self.__class__.tree_depth(), hasher)
 
     @classmethod
     def navigate_type(cls, key: Any) -> Type[View]:
@@ -163,7 +166,7 @@ class ByteVector(RawBytesView, FixedByteLengthViewHelper, View):
         byte_len = cls.vector_length()
         if key < 0 or key >= byte_len:
             raise KeyError
-        chunk_i = key // 32
+        chunk_i = key // cls._hasher.bytes_per_chunk
         return to_gindex(chunk_i, depth)
 
 
@@ -194,9 +197,10 @@ class ByteList(RawBytesView, FixedByteLengthViewHelper, View):
         return out
 
     def __class_getitem__(cls, limit) -> Type["ByteList"]:
-        chunk_count = (limit + 31) // 32
-        contents_depth = get_depth(chunk_count)
         hasher = cls._hasher
+        bytes_per_chunk = hasher.bytes_per_chunk
+        chunk_count = (limit + bytes_per_chunk - 1) // bytes_per_chunk
+        contents_depth = get_depth(chunk_count)
 
         class SpecialByteListView(ByteList):
             _hasher = hasher
@@ -239,15 +243,17 @@ class ByteList(RawBytesView, FixedByteLengthViewHelper, View):
         if contents_depth == 0:
             return cls.decode_bytes(contents_node.root[:length])
         else:
-            chunk_count = (length + 31) // 32
+            bytes_per_chunk = cls._hasher.bytes_per_chunk
+            chunk_count = (length + bytes_per_chunk - 1) // bytes_per_chunk
             chunks = [contents_node.getter(to_gindex(i, contents_depth)) for i in range(chunk_count)]
             bytez = b"".join(ch.root for ch in chunks)[:length]
             return cls.decode_bytes(bytez)
 
     def get_backing(self) -> Node:
-        return self.__class__._hasher.pair_node(
-            subtree_fill_to_contents(pack_bytes_to_chunks(self), self.__class__.contents_depth(), self.__class__._hasher),
-            self.__class__._hasher.pad_leaf(uint256(len(self)).get_backing())
+        hasher = self.__class__._hasher
+        return hasher.pair_node(
+            subtree_fill_to_contents(pack_bytes_to_chunks(self, hasher), self.__class__.contents_depth(), hasher),
+            hasher.pad_leaf(uint256(len(self)).get_backing())
         )
 
     @classmethod
@@ -275,7 +281,7 @@ class ByteList(RawBytesView, FixedByteLengthViewHelper, View):
         byte_limit = cls.limit()
         if key < 0 or key >= byte_limit:
             raise KeyError
-        chunk_i = key // 32
+        chunk_i = key // cls._hasher.bytes_per_chunk
         return to_gindex(chunk_i, depth)
 
     @classmethod

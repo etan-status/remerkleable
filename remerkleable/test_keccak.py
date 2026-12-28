@@ -400,6 +400,27 @@ def test_wide_packing():
                 assert v.hash_tree_root() == t(elems[:n]).hash_tree_root() and built_by(v.get_backing(), WIDE)
 
 
+def test_wide_bytes():
+    h, z = WIDE.merkle_hash, WIDE.zero_hashes
+    for n in (1, 31, 32, 33, 39, 40, 41, 80, 81, 200, 201):
+        data = bytes(range(1, n + 1))
+        chunks = [chunk(data[i:i + 40]) for i in range(0, n, 40)]
+        length = chunk(bytes([n]))
+        cases: PyList[tuple[Any, Root]] = [
+            (ByteVector(hash=WIDE)[n], merkleize(chunks, WIDE)),
+            (ByteList(hash=WIDE)[n], h(merkleize(chunks, WIDE), length)),
+            (ByteList(hash=WIDE)[16 * 40], h(merkleize(chunks + [z[0]] * (16 - len(chunks)), WIDE), length)),
+            (ProgressiveByteList(hash=WIDE), h(merkleize_progressive(chunks, WIDE), length))]
+        for typ, root in cases:
+            v = typ(data)
+            assert v.hash_tree_root() == root and built_by(v.get_backing(), WIDE)
+            assert typ.view_from_backing(v.get_backing()).encode_bytes() == data
+            for i in range(n):
+                assert v.get_backing().getter((typ / i).gindex()).root == chunks[i // 40]
+            default = typ.default_node()
+            assert default.merkle_root() == typ().hash_tree_root() and built_by(default, WIDE)
+
+
 def test_hash_shapes():
     k = Hasher.keccak256
 
