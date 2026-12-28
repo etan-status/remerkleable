@@ -421,6 +421,46 @@ def test_wide_bytes():
             assert default.merkle_root() == typ().hash_tree_root() and built_by(default, WIDE)
 
 
+def test_wide_bits():
+    h, z = WIDE.merkle_hash, WIDE.zero_hashes
+    for n in (1, 7, 8, 255, 256, 257, 319, 320, 321, 639, 640, 641, 1600, 1601):
+        bits = [i % 3 == 0 or i == n - 1 for i in range(n)]
+        number = sum(1 << i for i, bit in enumerate(bits) if bit)
+        data, delimited = number.to_bytes((n + 7) // 8, 'little'), (number + (1 << n)).to_bytes(n // 8 + 1, 'little')
+        chunks = [chunk(data[i:i + 40]) for i in range(0, len(data), 40)]
+        length = chunk(n.to_bytes(2, 'little'))
+        vec: Any = Bitvector(hash=WIDE)[n]
+        cases: PyList[tuple[Any, Root, bytes]] = [
+            (vec, merkleize(chunks, WIDE), data),
+            (Bitlist(hash=WIDE)[n], h(merkleize(chunks, WIDE), length), delimited),
+            (Bitlist(hash=WIDE)[16 * 320], h(merkleize(chunks + [z[0]] * (16 - len(chunks)), WIDE), length), delimited),
+            (ProgressiveBitlist(hash=WIDE), h(merkleize_progressive(chunks, WIDE), length), delimited)]
+        for typ, root, serialized in cases:
+            assigned = typ() if typ is vec else typ([not bit for bit in bits])
+            for i, bit in enumerate(bits):
+                assigned[i] = bit
+            values = [typ(bits), typ.decode_bytes(serialized), assigned]
+            if typ is not vec:
+                appended, popped = typ(), typ(bits)
+                for bit in bits:
+                    appended.append(bit)
+                values.append(appended)
+                for i in range(n - 1, -1, -1):
+                    popped.pop()
+                    if i % 80 in {0, 79}:
+                        assert popped.hash_tree_root() == typ(bits[:i]).hash_tree_root()
+                        assert built_by(popped.get_backing(), WIDE)
+            for v in values:
+                assert v.hash_tree_root() == root and built_by(v.get_backing(), WIDE)
+                assert list(v) == [v[i] for i in range(n)] == bits and v.encode_bytes() == serialized
+            for i in range(len(chunks)):
+                assert values[0].get_backing().getter(typ.chunk_to_gindex(i)).root == chunks[i]
+        for typ, _, _ in cases[:3]:  # a progressive bitlist has no paths by index
+            for i in range(n):
+                assert (typ / i).gindex() == typ.chunk_to_gindex(i // 320)
+        assert vec.default_node().merkle_root() == z[vec.tree_depth()] and built_by(vec.default_node(), WIDE)
+
+
 def test_hash_shapes():
     k = Hasher.keccak256
 
