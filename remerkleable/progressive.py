@@ -35,14 +35,15 @@ def subtree_fill_progressive(nodes: Sequence[Node], depth: int = 0, hasher: Hash
     )
 
 
-def readonly_iter_progressive(backing: Node, length: int, elem_type: Type[View], is_packed: bool) -> Iterator[View]:
+def readonly_iter_progressive(backing: Node, length: int, elem_type: Type[View], is_packed: bool,
+                              bytes_per_chunk: int) -> Iterator[View]:
     yield from []
     tree_depth = 0
     while length > 0:
         base_size = 1 << tree_depth
-        elems_per_chunk = 32 // elem_type.type_byte_length() if is_packed else 1
+        elems_per_chunk = bytes_per_chunk // elem_type.type_byte_length() if is_packed else 1
         subtree_len = min(base_size * elems_per_chunk, length)
-        yield from create_readonly_iter(backing.get_left(), tree_depth, subtree_len, elem_type, is_packed)
+        yield from create_readonly_iter(backing.get_left(), tree_depth, subtree_len, elem_type, is_packed, bytes_per_chunk)
         backing = backing.get_right()
         length -= subtree_len
         tree_depth += 2
@@ -75,9 +76,10 @@ def to_target_progressive(i: int, elems_per_chunk: int = 1) -> Tuple[Gindex, int
     return target, d, i
 
 
-def to_target_progressive_elem(elem_type: Type[View], is_packed: bool, i: int) -> Tuple[Gindex, int, int]:
+def to_target_progressive_elem(elem_type: Type[View], is_packed: bool, i: int,
+                               bytes_per_chunk: int) -> Tuple[Gindex, int, int]:
     if is_packed:
-        return to_target_progressive(i, 32 // elem_type.type_byte_length())
+        return to_target_progressive(i, bytes_per_chunk // elem_type.type_byte_length())
     else:
         return to_target_progressive(i)
 
@@ -171,7 +173,7 @@ class ProgressiveList(MonoSubtreeView):
         elem_type: Type[View] = self.element_cls()
         is_packed = self.is_packed()
 
-        yield from readonly_iter_progressive(backing, length, elem_type, is_packed)
+        yield from readonly_iter_progressive(backing, length, elem_type, is_packed, self.__class__._hasher.bytes_per_chunk)
 
     def append(self, v: View):
         ll = self.length()
@@ -179,7 +181,7 @@ class ProgressiveList(MonoSubtreeView):
 
         elem_type = self.__class__.element_cls()
         is_packed = self.__class__.is_packed()
-        gindex, d, i = to_target_progressive_elem(elem_type, is_packed, i)
+        gindex, d, i = to_target_progressive_elem(elem_type, is_packed, i, self.__class__._hasher.bytes_per_chunk)
 
         if type(v) is not elem_type and not (isinstance(v, elem_type) and same_hash_funcs(type(v), elem_type)):
             v = elem_type.coerce_view(v)
@@ -190,7 +192,7 @@ class ProgressiveList(MonoSubtreeView):
             next_backing = next_backing.setter(gindex)(hasher.pair_node(hasher.zero_node(d), hasher.zero_node(0)))
         gindex = Gindex(gindex << 1)
         next_backing = next_backing.setter(gindex)(append_view(
-            next_backing.getter(gindex), d, i, v, elem_type, is_packed))
+            next_backing.getter(gindex), d, i, v, elem_type, is_packed, self.__class__._hasher))
 
         next_backing = next_backing.setter(RIGHT_GINDEX)(self.__class__._hasher.pad_leaf(uint256(ll + 1).get_backing()))
         self.set_backing(next_backing)
@@ -208,7 +210,7 @@ class ProgressiveList(MonoSubtreeView):
 
         elem_type = self.__class__.element_cls()
         is_packed = self.__class__.is_packed()
-        gindex, d, i = to_target_progressive_elem(elem_type, is_packed, i)
+        gindex, d, i = to_target_progressive_elem(elem_type, is_packed, i, self.__class__._hasher.bytes_per_chunk)
 
         next_backing = self.get_backing()
         if i == 0:  # Delete entire subtree
@@ -216,7 +218,7 @@ class ProgressiveList(MonoSubtreeView):
         else:
             gindex = Gindex(gindex << 1)
             next_backing = next_backing.setter(gindex)(pop_and_summarize(
-                next_backing.getter(gindex), d, i, elem_type, is_packed))
+                next_backing.getter(gindex), d, i, elem_type, is_packed, self.__class__._hasher))
 
         next_backing = next_backing.setter(RIGHT_GINDEX)(self.__class__._hasher.pad_leaf(uint256(ll - 1).get_backing()))
         self.set_backing(next_backing)

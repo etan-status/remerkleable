@@ -7,7 +7,7 @@ from typing import Any, Callable, List as PyList, Sequence, Type
 import pytest
 
 from remerkleable import test_impl
-from remerkleable.basic import uint8, uint16, uint64, uint256
+from remerkleable.basic import uint8, uint16, uint32, uint64, uint128, uint256
 from remerkleable.bitfields import Bitlist, Bitvector
 from remerkleable.byte_arrays import ByteList, ByteVector, Bytes1, Bytes4, Bytes8, Bytes32, Bytes48, Bytes96
 from remerkleable.complex import Container, List, MonoSubtreeView, Vector
@@ -272,10 +272,18 @@ def same_nodes(a: Node, b: Node) -> bool:
 
 def merkleize(roots: Sequence[Root], hasher: Hasher) -> Root:
     # with zero chunks up to a power of two
-    nodes = list(roots) + [ZERO_ROOT] * ((1 << (len(roots) - 1).bit_length()) - len(roots))
+    nodes = list(roots) + [hasher.zero_hashes[0]] * ((1 << (len(roots) - 1).bit_length()) - len(roots))
     while len(nodes) > 1:
         nodes = [hasher.merkle_hash(left, right) for left, right in zip(nodes[::2], nodes[1::2])]
     return nodes[0]
+
+
+def merkleize_progressive(roots: Sequence[Root], hasher: Hasher, count: int = 1) -> Root:
+    # subtrees of 1, 4, 16, ... chunks
+    if len(roots) == 0:
+        return hasher.zero_hashes[0]
+    subtree = list(roots[:count]) + [hasher.zero_hashes[0]] * (count - len(roots))
+    return hasher.merkle_hash(merkleize(subtree, hasher), merkleize_progressive(roots[count:], hasher, 4 * count))
 
 
 class Pair(Container):
@@ -350,6 +358,46 @@ def test_wide_leaves():
         assert contents.merkle_root() == root and built_by(contents, WIDE)
     v.x = 6
     assert v.get_backing().get_left().get_left().root == chunk(b'\x06')
+
+
+def test_wide_packing():
+    h = WIDE.merkle_hash
+    # whole values only: two of 16 bytes, one of 32 bytes
+    for typ, per_chunk in ((uint8, 40), (uint16, 20), (uint32, 10), (uint64, 5), (uint128, 2), (uint256, 1)):
+        limit = 4 * per_chunk
+        elems = [typ(i + 1) for i in range(limit - per_chunk + 1)]
+        data = [x.encode_bytes() for x in elems]
+        chunks = [chunk(b''.join(data[i:i + per_chunk])) for i in range(0, len(elems), per_chunk)]
+        length = chunk(bytes([len(elems)]))
+        types: PyList[Any] = [List(hash=WIDE)[typ, limit], ProgressiveList(hash=WIDE)[typ], Vector(hash=WIDE)[typ, len(elems)],
+                              List(hash=WIDE)[typ, limit + 1], Vector(hash=WIDE)[typ, limit + 1]]
+        lst, plist, vec, longer_lst, longer_vec = types
+        assert lst.contents_depth() == vec.tree_depth() == 2
+        assert longer_lst.contents_depth() == longer_vec.tree_depth() == 3
+        for t, root in ((lst, h(merkleize(chunks, WIDE), length)), (vec, merkleize(chunks, WIDE)),
+                        (plist, h(merkleize_progressive(chunks, WIDE), length))):
+            assigned = t() if t is vec else t(elems[::-1])
+            for i, x in enumerate(elems):
+                assigned[i] = x
+            values = [t(elems), t.decode_bytes(b''.join(data)), assigned]
+            if t is not vec:
+                appended, popped = t(), t(elems + elems[:per_chunk - 1])
+                for x in elems:
+                    appended.append(x)
+                while len(popped) > len(elems):
+                    popped.pop()
+                values += [appended, popped]
+            for v in values:
+                assert v.hash_tree_root() == root and built_by(v.get_backing(), WIDE)
+                assert list(v) == list(v.readonly_iter()) == elems and v.encode_bytes() == b''.join(data)
+        for i in range(len(elems)):
+            for t, first in ((lst, 8), (vec, 4)):
+                assert (t / i).gindex() == first + i // per_chunk
+        for t in (lst, plist):
+            v = t(elems)
+            for n in range(len(elems) - 1, -1, -1):
+                v.pop()
+                assert v.hash_tree_root() == t(elems[:n]).hash_tree_root() and built_by(v.get_backing(), WIDE)
 
 
 def test_hash_shapes():

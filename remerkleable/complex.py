@@ -8,8 +8,8 @@ import io
 from remerkleable.core import BasicView, ChildTypes, ObjParseException, ObjType, View, ViewHook, OFFSET_BYTE_LENGTH, \
     chunk_to_int, hash_composite, hash_keyword, hash_shape, same_hash_funcs
 from remerkleable.basic import uint256, uint8, uint32
-from remerkleable.tree import Gindex, NavigationError, Node, RootNode, RIGHT_GINDEX, \
-    get_depth, subtree_fill_to_contents, subtree_fill_to_length, to_gindex, zero_node
+from remerkleable.tree import Gindex, Hasher, NavigationError, Node, RootNode, RIGHT_GINDEX, \
+    get_depth, subtree_fill_to_contents, subtree_fill_to_length, to_gindex
 from remerkleable.subtree import SubtreeView
 from remerkleable.readonly_iters import PackedIter, ComplexElemIter, ComplexFreshElemIter, ContainerElemIter
 
@@ -24,9 +24,10 @@ def encode_offset(stream: BinaryIO, offset: int):
     return uint32(offset).serialize(stream)
 
 
-def create_readonly_iter(backing: Node, tree_depth: int, length: int, elem_type: Type[View], is_packed: bool) -> Iterator[View]:
+def create_readonly_iter(backing: Node, tree_depth: int, length: int, elem_type: Type[View], is_packed: bool,
+                         bytes_per_chunk: int) -> Iterator[View]:
     if is_packed:
-        return PackedIter(backing, tree_depth, length, cast(Type[BasicView], elem_type))
+        return PackedIter(backing, tree_depth, length, cast(Type[BasicView], elem_type), bytes_per_chunk)
     else:
         if issubclass(elem_type, bytes):  # is the element type the raw-bytes? Then not re-use views.
             return ComplexFreshElemIter(backing, tree_depth, length, cast(Type[View], elem_type))
@@ -34,18 +35,19 @@ def create_readonly_iter(backing: Node, tree_depth: int, length: int, elem_type:
             return ComplexElemIter(backing, tree_depth, length, elem_type)
 
 
-def append_view(backing: Node, tree_depth: int, i: int, v: View, elem_type: Type[View], is_packed: bool) -> Node:
+def append_view(backing: Node, tree_depth: int, i: int, v: View, elem_type: Type[View], is_packed: bool,
+                hasher: Hasher) -> Node:
     target: Gindex
     if is_packed:
         next_backing = backing
         if isinstance(v, BasicView):
-            elems_per_chunk = 32 // elem_type.type_byte_length()
+            elems_per_chunk = hasher.bytes_per_chunk // elem_type.type_byte_length()
             chunk_i = i // elems_per_chunk
             target = to_gindex(chunk_i, tree_depth)
             chunk: Node
             if i % elems_per_chunk == 0:
                 set_last = next_backing.setter(target, expand=True)
-                chunk = zero_node(0)
+                chunk = RootNode(hasher.zero_hashes[0])
             else:
                 set_last = next_backing.setter(target)
                 chunk = next_backing.getter(target)
@@ -61,17 +63,18 @@ def append_view(backing: Node, tree_depth: int, i: int, v: View, elem_type: Type
     return next_backing
 
 
-def pop_and_summarize(backing: Node, tree_depth: int, i: int, elem_type: Type[View], is_packed: bool) -> Node:
+def pop_and_summarize(backing: Node, tree_depth: int, i: int, elem_type: Type[View], is_packed: bool,
+                      hasher: Hasher) -> Node:
     target: Gindex
     can_summarize: bool
     if is_packed:
         next_backing = backing
         if issubclass(elem_type, BasicView):
-            elems_per_chunk = 32 // elem_type.type_byte_length()
+            elems_per_chunk = hasher.bytes_per_chunk // elem_type.type_byte_length()
             chunk_i = i // elems_per_chunk
             target = to_gindex(chunk_i, tree_depth)
             if i % elems_per_chunk == 0:
-                chunk = zero_node(0)
+                chunk = RootNode(hasher.zero_hashes[0])
             else:
                 chunk = next_backing.getter(target)
             set_last = next_backing.setter(target)
@@ -142,7 +145,7 @@ class MonoSubtreeView(ColSequence, ComplexView):
         if cls.is_packed():
             elem_type: Type[View] = cls.element_cls()
             if issubclass(elem_type, BasicView):
-                elems_per_chunk = 32 // elem_type.type_byte_length()
+                elems_per_chunk = cls._hasher.bytes_per_chunk // elem_type.type_byte_length()
                 return (elems_length + elems_per_chunk - 1) // elems_per_chunk
             else:
                 raise Exception("cannot append a packed element that is not a basic type")
@@ -155,7 +158,7 @@ class MonoSubtreeView(ColSequence, ComplexView):
             elem_type: Type[View] = cls.element_cls()
             if issubclass(elem_type, BasicView):
                 # cast the list as a whole, checking each element takes too long.
-                return elem_type.pack_views(cast(PyList[BasicView], views))
+                return elem_type.pack_views(cast(PyList[BasicView], views), cls._hasher)
             else:
                 raise Exception("cannot append a packed element that is not a basic type")
         else:
@@ -176,7 +179,7 @@ class MonoSubtreeView(ColSequence, ComplexView):
         elem_type: Type[View] = self.element_cls()
         is_packed = self.is_packed()
 
-        return create_readonly_iter(backing, tree_depth, length, elem_type, is_packed)
+        return create_readonly_iter(backing, tree_depth, length, elem_type, is_packed, self.__class__._hasher.bytes_per_chunk)
 
     @classmethod
     def deserialize(cls: Type[M], stream: BinaryIO, scope: int) -> M:
@@ -256,7 +259,7 @@ class MonoSubtreeView(ColSequence, ComplexView):
             raise KeyError
 
         if cls.is_packed():
-            elems_per_chunk = 32 // cls.element_cls().type_byte_length()
+            elems_per_chunk = cls._hasher.bytes_per_chunk // cls.element_cls().type_byte_length()
             chunk_i = key // elems_per_chunk
         else:
             chunk_i = key
@@ -374,7 +377,7 @@ class List(MonoSubtreeView):
         contents_depth = 0
         packed = False
         if isinstance(element_type, BasicView):
-            elems_per_chunk = 32 // element_type.type_byte_length()
+            elems_per_chunk = cls._hasher.bytes_per_chunk // element_type.type_byte_length()
             contents_depth = get_depth((limit + elems_per_chunk - 1) // elems_per_chunk)
             packed = True
         else:
@@ -428,7 +431,7 @@ class List(MonoSubtreeView):
         is_packed = self.__class__.is_packed()
         if type(v) is not elem_type and not (isinstance(v, elem_type) and same_hash_funcs(type(v), elem_type)):
             v = elem_type.coerce_view(v)
-        next_backing = append_view(self.get_backing(), tree_depth, i, v, elem_type, is_packed)
+        next_backing = append_view(self.get_backing(), tree_depth, i, v, elem_type, is_packed, self.__class__._hasher)
 
         set_length = next_backing.rebind_right
         new_length = self.__class__._hasher.pad_leaf(uint256(ll + 1).get_backing())
@@ -444,7 +447,7 @@ class List(MonoSubtreeView):
         tree_depth = self.__class__.tree_depth()
         elem_type = self.__class__.element_cls()
         is_packed = self.__class__.is_packed()
-        next_backing = pop_and_summarize(self.get_backing(), tree_depth, i, elem_type, is_packed)
+        next_backing = pop_and_summarize(self.get_backing(), tree_depth, i, elem_type, is_packed, self.__class__._hasher)
 
         set_length = next_backing.rebind_right
         new_length = self.__class__._hasher.pad_leaf(uint256(ll - 1).get_backing())
@@ -590,7 +593,7 @@ class Vector(MonoSubtreeView):
         tree_depth = 0
         packed = False
         if isinstance(element_view_cls, BasicView):
-            elems_per_chunk = 32 // element_view_cls.type_byte_length()
+            elems_per_chunk = cls._hasher.bytes_per_chunk // element_view_cls.type_byte_length()
             tree_depth = get_depth((length + elems_per_chunk - 1) // elems_per_chunk)
             packed = True
         else:
@@ -703,7 +706,7 @@ class Vector(MonoSubtreeView):
         length = cls.to_chunk_length(cls.vector_length())
         elem: Node
         if cls.is_packed():
-            elem = zero_node(0)
+            elem = RootNode(cls._hasher.zero_hashes[0])
         else:
             elem = elem_type.default_node()
         return subtree_fill_to_length(elem, cls.tree_depth(), length, cls._hasher)
