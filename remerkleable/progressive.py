@@ -19,8 +19,8 @@ from remerkleable.core import BackedView, BasicView, ChildTypes, FixedByteLength
 from remerkleable.complex import Container, Fields, MonoSubtreeView, \
     append_view, create_readonly_iter, get_field_val_repr, pop_and_summarize
 from remerkleable.readonly_iters import BitfieldIter, NodeIter
-from remerkleable.tree import Gindex, Hasher, NavigationError, Node, \
-    subtree_fill_to_contents, zero_node, LEFT_GINDEX, RIGHT_GINDEX
+from remerkleable.tree import Gindex, Hasher, NavigationError, Node, RootNode, LEFT_GINDEX, RIGHT_GINDEX, \
+    subtree_fill_to_contents
 
 V = TypeVar('V', bound=View)
 
@@ -124,7 +124,7 @@ class ProgressiveList(MonoSubtreeView):
             contents = subtree_fill_progressive(input_nodes, hasher=cls._hasher)
         else:
             contents = cls._hasher.zero_node(0)
-        backing = cls._hasher.pair_node(contents, uint256(len(input_views)).get_backing())
+        backing = cls._hasher.pair_node(contents, cls._hasher.pad_leaf(uint256(len(input_views)).get_backing()))
         return super().__new__(cls, backing=backing, hook=hook, **kwargs)
 
     def __class_getitem__(cls, element_type: Type[View]) -> Type['ProgressiveList']:
@@ -192,7 +192,7 @@ class ProgressiveList(MonoSubtreeView):
         next_backing = next_backing.setter(gindex)(append_view(
             next_backing.getter(gindex), d, i, v, elem_type, is_packed))
 
-        next_backing = next_backing.setter(RIGHT_GINDEX)(uint256(ll + 1).get_backing())
+        next_backing = next_backing.setter(RIGHT_GINDEX)(self.__class__._hasher.pad_leaf(uint256(ll + 1).get_backing()))
         self.set_backing(next_backing)
 
     def pop(self):
@@ -203,7 +203,7 @@ class ProgressiveList(MonoSubtreeView):
 
         if i == 0:
             hasher = self.__class__._hasher
-            self.set_backing(hasher.pair_node(hasher.zero_node(0), zero_node(0)))
+            self.set_backing(hasher.pair_node(hasher.zero_node(0), RootNode(hasher.zero_hashes[0])))
             return
 
         elem_type = self.__class__.element_cls()
@@ -218,7 +218,7 @@ class ProgressiveList(MonoSubtreeView):
             next_backing = next_backing.setter(gindex)(pop_and_summarize(
                 next_backing.getter(gindex), d, i, elem_type, is_packed))
 
-        next_backing = next_backing.setter(RIGHT_GINDEX)(uint256(ll - 1).get_backing())
+        next_backing = next_backing.setter(RIGHT_GINDEX)(self.__class__._hasher.pad_leaf(uint256(ll - 1).get_backing()))
         self.set_backing(next_backing)
 
     def get(self, i: int) -> View:
@@ -243,7 +243,7 @@ class ProgressiveList(MonoSubtreeView):
 
     @classmethod
     def default_node(cls) -> Node:
-        return cls._hasher.pair_node(cls._hasher.zero_node(0), zero_node(0))  # mix-in 0 as list length
+        return cls._hasher.pair_node(cls._hasher.zero_node(0), RootNode(cls._hasher.zero_hashes[0]))  # mix-in 0 as list length
 
     @classmethod
     def type_repr(cls) -> str:
@@ -329,12 +329,12 @@ class ProgressiveByteList(RawBytesView, FixedByteLengthViewHelper, View):
     def get_backing(self) -> Node:
         return self.__class__._hasher.pair_node(
             subtree_fill_progressive(pack_bytes_to_chunks(self), hasher=self.__class__._hasher),
-            uint256(len(self)).get_backing()
+            self.__class__._hasher.pad_leaf(uint256(len(self)).get_backing())
         )
 
     @classmethod
     def default_node(cls) -> Node:
-        return cls._hasher.pair_node(cls._hasher.zero_node(0), zero_node(0))  # mix-in 0 as list length
+        return cls._hasher.pair_node(cls._hasher.zero_node(0), RootNode(cls._hasher.zero_hashes[0]))  # mix-in 0 as list length
 
     @classmethod
     def navigate_type(cls, key: Any) -> Type[View]:
@@ -404,7 +404,8 @@ class ProgressiveBitlist(BitsView):
             input_bits = list(map(bool, vals))
             input_nodes = pack_bits_to_chunks(input_bits)
             contents = subtree_fill_progressive(input_nodes, hasher=cls._hasher)
-            kwargs['backing'] = cls._hasher.pair_node(contents, uint256(len(input_bits)).get_backing())
+            kwargs['backing'] = cls._hasher.pair_node(
+                contents, cls._hasher.pad_leaf(uint256(len(input_bits)).get_backing()))
         return super().__new__(cls, **kwargs)
 
     def __iter__(self) -> Iterator[bool]:
@@ -420,7 +421,7 @@ class ProgressiveBitlist(BitsView):
 
     @classmethod
     def default_node(cls) -> Node:
-        return cls._hasher.pair_node(cls._hasher.zero_node(0), zero_node(0))  # mix-in 0 as list length
+        return cls._hasher.pair_node(cls._hasher.zero_node(0), RootNode(cls._hasher.zero_hashes[0]))  # mix-in 0 as list length
 
     @classmethod
     def type_repr(cls) -> str:
@@ -460,7 +461,7 @@ class ProgressiveBitlist(BitsView):
         next_backing = next_backing.setter(gindex)(append_bit(
             next_backing.getter(gindex), d, i, v))
 
-        next_backing = next_backing.setter(RIGHT_GINDEX)(uint256(ll + 1).get_backing())
+        next_backing = next_backing.setter(RIGHT_GINDEX)(self.__class__._hasher.pad_leaf(uint256(ll + 1).get_backing()))
         self.set_backing(next_backing)
 
     def pop(self):
@@ -471,7 +472,7 @@ class ProgressiveBitlist(BitsView):
 
         if i == 0:
             hasher = self.__class__._hasher
-            self.set_backing(hasher.pair_node(hasher.zero_node(0), zero_node(0)))
+            self.set_backing(hasher.pair_node(hasher.zero_node(0), RootNode(hasher.zero_hashes[0])))
             return
 
         gindex, d, i = to_target_progressive_bitlist(i)
@@ -484,7 +485,7 @@ class ProgressiveBitlist(BitsView):
             next_backing = next_backing.setter(gindex)(pop_bit(
                 next_backing.getter(gindex), d, i))
 
-        next_backing = next_backing.setter(RIGHT_GINDEX)(uint256(ll - 1).get_backing())
+        next_backing = next_backing.setter(RIGHT_GINDEX)(self.__class__._hasher.pad_leaf(uint256(ll - 1).get_backing()))
         self.set_backing(next_backing)
 
     def __repr__(self):
@@ -513,7 +514,7 @@ class ProgressiveBitlist(BitsView):
             raise Exception('cannot have empty scope for progressive bitlist, need at least a delimiting bit')
         chunks, bitlen = deserialize_bits(stream, scope, with_delimiting_bit=True)
         contents = subtree_fill_progressive(chunks, hasher=cls._hasher)
-        backing = cls._hasher.pair_node(contents, uint256(bitlen).get_backing())
+        backing = cls._hasher.pair_node(contents, cls._hasher.pad_leaf(uint256(bitlen).get_backing()))
         return cls.view_from_backing(backing)
 
     def serialize(self, stream: BinaryIO) -> int:
@@ -624,7 +625,7 @@ class ProgressiveContainer(Container):
                         raise Exception('cannot have both a backing and elements to init fields')
                     return Container.__new__(cls, backing=backing, hook=hook, **kwargs)
 
-                input_nodes: Sequence[Node] = []
+                input_nodes: list[Node] = []
                 field_index = 0
                 for fkey, ftyp in cls.fields().items():
                     while active_fields[field_index] == 0:
@@ -644,7 +645,7 @@ class ProgressiveContainer(Container):
                     raise AttributeError(f'The field names [{"".join(kwargs.keys())}] are not defined in {cls}')
 
                 backing = cls._hasher.pair_node(
-                    subtree_fill_progressive(input_nodes, hasher=cls._hasher),
+                    subtree_fill_progressive(cls._hasher.pad_leaves(input_nodes), hasher=cls._hasher),
                     cls._active_fields_node,
                 )
                 return Container.__new__(cls, backing=backing, hook=hook, **kwargs)
@@ -670,7 +671,7 @@ class ProgressiveContainer(Container):
     @classmethod
     def default_node(cls) -> Node:
         active_fields = cls._active_fields
-        input_nodes: Sequence[Node] = []
+        input_nodes: list[Node] = []
         field_index = 0
         for ftyp in cls.fields().values():
             while active_fields[field_index] == 0:
@@ -679,7 +680,7 @@ class ProgressiveContainer(Container):
             input_nodes.append(ftyp.default_node())
             field_index += 1
         return cls._hasher.pair_node(
-            subtree_fill_progressive(input_nodes, hasher=cls._hasher),
+            subtree_fill_progressive(cls._hasher.pad_leaves(input_nodes), hasher=cls._hasher),
             cls._active_fields_node,
         )
 
@@ -864,7 +865,8 @@ class CompatibleUnion(BackedView):
                         node = selected_type.coerce_view(data).get_backing()
                 else:
                     node = selected_type.default_node()
-                backing = cls._hasher.pair_node(node, uint8(selector).get_backing())
+                backing = cls._hasher.pair_node(
+                    cls._hasher.pad_leaf(node), cls._hasher.pad_leaf(uint8(selector).get_backing()))
                 return BackedView.__new__(cls, backing=backing, hook=hook, **kwargs)
 
             @classmethod
@@ -907,7 +909,8 @@ class CompatibleUnion(BackedView):
                 node = selected_type.coerce_view(data).get_backing()
         else:
             node = selected_type.default_node()
-        self.set_backing(self.__class__._hasher.pair_node(node, uint8(selector).get_backing()))
+        hasher = self.__class__._hasher
+        self.set_backing(hasher.pair_node(hasher.pad_leaf(node), hasher.pad_leaf(uint8(selector).get_backing())))
 
     def __repr__(self):
         data_repr = repr(self.data())

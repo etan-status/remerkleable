@@ -154,6 +154,14 @@ class Hasher:
     def zero_node(self, depth: int) -> "RootNode":
         return self.root_node(self.zero_hashes[depth])
 
+    def pad_leaf(self, node: Node) -> Node:
+        if node.is_leaf() and len(node.root) < self.bytes_per_chunk:
+            return RootNode(Root(node.root.ljust(self.bytes_per_chunk, b'\x00')))
+        return node
+
+    def pad_leaves(self, nodes: list[Node]) -> list[Node]:
+        return [self.pad_leaf(node) for node in nodes]
+
     def __repr__(self) -> str:
         return f"Hasher.{self.name}"
 

@@ -232,7 +232,8 @@ class Bitlist(BitsView):
             input_bits = list(map(bool, vals))
             input_nodes = pack_bits_to_chunks(input_bits)
             contents = subtree_fill_to_contents(input_nodes, cls.contents_depth(), cls._hasher)
-            kwargs['backing'] = cls._hasher.pair_node(contents, uint256(len(input_bits)).get_backing())
+            kwargs['backing'] = cls._hasher.pair_node(
+                contents, cls._hasher.pad_leaf(uint256(len(input_bits)).get_backing()))
         return super().__new__(cls, **kwargs)
 
     def __class_getitem__(cls, limit) -> Type["Bitlist"]:
@@ -265,7 +266,8 @@ class Bitlist(BitsView):
 
     @classmethod
     def default_node(cls) -> Node:
-        return cls._hasher.pair_node(cls._hasher.zero_node(cls.contents_depth()), zero_node(0))  # mix-in 0 as list length
+        return cls._hasher.pair_node(
+            cls._hasher.zero_node(cls.contents_depth()), RootNode(cls._hasher.zero_hashes[0]))  # mix-in 0 as list length
 
     @classmethod
     def type_repr(cls) -> str:
@@ -302,7 +304,7 @@ class Bitlist(BitsView):
         next_backing = append_bit(self.get_backing(), tree_depth, i, v)
 
         set_length = next_backing.rebind_right
-        new_length = uint256(ll + 1).get_backing()
+        new_length = self.__class__._hasher.pad_leaf(uint256(ll + 1).get_backing())
         next_backing = set_length(new_length)
         self.set_backing(next_backing)
 
@@ -316,7 +318,7 @@ class Bitlist(BitsView):
         next_backing = pop_bit(self.get_backing(), tree_depth, i)
 
         set_length = next_backing.rebind_right
-        new_length = uint256(ll - 1).get_backing()
+        new_length = self.__class__._hasher.pad_leaf(uint256(ll - 1).get_backing())
         next_backing = set_length(new_length)
         self.set_backing(next_backing)
 
@@ -352,7 +354,7 @@ class Bitlist(BitsView):
         if bitlen > cls.limit():
             raise Exception(f"bitlist too long: {bitlen}, delimiting bit is over limit ({cls.limit()})")
         contents = subtree_fill_to_contents(chunks, cls.contents_depth(), cls._hasher)
-        backing = cls._hasher.pair_node(contents, uint256(bitlen).get_backing())
+        backing = cls._hasher.pair_node(contents, cls._hasher.pad_leaf(uint256(bitlen).get_backing()))
         return cls.view_from_backing(backing)
 
     def serialize(self, stream: BinaryIO) -> int:

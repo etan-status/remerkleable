@@ -7,7 +7,7 @@ from typing import Any, Callable, List as PyList, Sequence, Type
 import pytest
 
 from remerkleable import test_impl
-from remerkleable.basic import uint8, uint16, uint64
+from remerkleable.basic import uint8, uint16, uint64, uint256
 from remerkleable.bitfields import Bitlist, Bitvector
 from remerkleable.byte_arrays import ByteList, ByteVector, Bytes1, Bytes4, Bytes8, Bytes32, Bytes48, Bytes96
 from remerkleable.complex import Container, List, MonoSubtreeView, Vector
@@ -244,7 +244,7 @@ def with_hash(typ: Type[View], hasher: Hasher) -> Type[View]:
 
 
 ZEROS = {h: {root: depth for depth, root in enumerate(h.zero_hashes) if depth > 0}
-         for h in (Hasher.default, Hasher.sha256, Hasher.keccak256)}
+         for h in (Hasher.default, Hasher.sha256, Hasher.keccak256, WIDE)}
 
 
 def rehash(node: Node, hasher: Hasher) -> Root:
@@ -256,9 +256,10 @@ def rehash(node: Node, hasher: Hasher) -> Root:
 
 
 def built_by(node: Node, hasher: Hasher) -> bool:
-    # every pair node and zero subtree of the hasher's classes
+    # every pair node and zero subtree of the hasher's classes, and every leaf of its chunk size
     if node.is_leaf():
-        return node.root not in ZEROS[hasher] or type(node) is hasher.root_node
+        return len(node.root) == hasher.bytes_per_chunk and (
+            node.root not in ZEROS[hasher] or type(node) is hasher.root_node)
     return type(node) is hasher.pair_node and built_by(node.get_left(), hasher) and built_by(node.get_right(), hasher)
 
 
@@ -288,6 +289,67 @@ class Single(Container):
 
 def pair(typ: Type[MonoSubtreeView], x: int) -> View:
     return typ.element_cls()(a=x, b=[x & 0xffff] * (x % 4))
+
+
+def chunk(data: bytes) -> Root:
+    return Root(data.ljust(40, b'\x00'))
+
+
+def test_wide_leaves():
+    # the leaves of fields, options, lengths and selectors have the size of a chunk
+    class One(Container(hash=WIDE)):
+        x: uint16
+
+    class Two(Container(hash=WIDE)):
+        x: uint8
+        y: uint256
+
+    class Prog(ProgressiveContainer(active_fields=[1, 0, 1], hash=WIDE)):
+        x: uint8
+        y: uint256
+
+    h, z = WIDE.merkle_hash, WIDE.zero_hashes
+    types: PyList[Any] = [List(hash=WIDE)[One, 4], ProgressiveList(hash=WIDE)[One],
+                          Union(hash=WIDE)[None, uint16], CompatibleUnion({1: uint16}, hash=WIDE)]
+    lst, plist, union, cu = types
+    big = int.from_bytes(b'\x06' * 32, 'little')
+    first, five, six = chunk(b'\x01'), chunk(b'\x05'), chunk(b'\x06' * 32)
+
+    changed: PyList[Any] = [One(), Two(), union(), cu(selector=1), lst(), plist()]
+    changed[0].x = 5
+    changed[1].x, changed[1].y = 5, big
+    changed[2].change(1, 5)
+    changed[3].change(1, 5)
+    for v in changed[4:]:
+        v.append(One(x=5))
+        v.append(One(x=6))
+        v.pop()
+    for v, root in (
+            (One(), z[0]), (One(x=5), five), (changed[0], five),
+            (Two(), z[1]), (Two(x=5, y=big), h(five, six)), (changed[1], h(five, six)),
+            (union(), h(z[0], z[0])), (union(selector=1), h(z[0], first)),
+            (union(selector=1, value=5), h(five, first)), (changed[2], h(five, first)),
+            (Union(hash=WIDE)[uint16, uint8](), h(z[0], z[0])),
+            (cu(selector=1), h(z[0], first)), (cu(selector=1, data=5), h(five, first)), (changed[3], h(five, first)),
+            (lst(), h(z[2], z[0])), (lst(One(x=5)), h(h(h(five, z[0]), z[1]), first)),
+            (changed[4], h(h(h(five, z[0]), z[1]), first)),
+            (plist(), h(z[0], z[0])), (plist(One(x=5)), h(h(five, z[0]), first)), (changed[5], h(h(five, z[0]), first)),
+    ):
+        assert v.hash_tree_root() == root and built_by(v.get_backing(), WIDE)
+    for v in changed[4:]:
+        v.pop()
+        assert v.hash_tree_root() == type(v)().hash_tree_root() and built_by(v.get_backing(), WIDE)
+    assert union().value() is None
+    types = [ByteList(hash=WIDE)[8], Bitlist(hash=WIDE)[8], ProgressiveByteList(hash=WIDE), ProgressiveBitlist(hash=WIDE)]
+    for typ in types:
+        assert typ().hash_tree_root() == h(z[0], z[0]) and built_by(typ.default_node(), WIDE)
+
+    v = Prog(x=5, y=big)
+    for contents, root in ((v.get_backing().get_left(), h(five, h(h(h(z[0], six), z[1]), z[0]))),
+                           (Prog.default_node().get_left(), h(z[0], h(z[2], z[0])))):
+        assert contents.merkle_root() == root and built_by(contents, WIDE)
+    v.x = 6
+    assert v.get_backing().get_left().get_left().root == chunk(b'\x06')
 
 
 def test_hash_shapes():
