@@ -13,11 +13,12 @@ class BitfieldIter:
     j: int
     rootIndex: int
     length: int
+    bits_per_chunk: int
     currentRoot: Root
     stack: PyList[Optional[Node]]
-    __slots__ = 'anchor', 'depth', 'i', 'j', 'rootIndex', 'length', 'currentRoot', 'stack'
+    __slots__ = 'anchor', 'depth', 'i', 'j', 'rootIndex', 'length', 'bits_per_chunk', 'currentRoot', 'stack'
 
-    def __init__(self, anchor: Node, depth: int, length: int):
+    def __init__(self, anchor: Node, depth: int, length: int, bytes_per_chunk: int):
         self.anchor = anchor
         self.depth = depth
         self.length = length
@@ -26,7 +27,8 @@ class BitfieldIter:
         self.rootIndex = 0
         self.currentRoot = ZERO_ROOT
         self.stack = [None] * depth
-        limit = (1 << depth) << 8
+        self.bits_per_chunk = 8 * bytes_per_chunk
+        limit = (1 << depth) * self.bits_per_chunk
         if limit < length:
             raise Exception(f"cannot handle iterate {length} bits in subtree of depth {depth} deep (limit {limit} bits)")
 
@@ -48,7 +50,7 @@ class BitfieldIter:
             elByte = self.currentRoot[self.j >> 3]
             elem = ((elByte >> (self.j & 7)) & 1) == 1
             self.j += 1
-            if self.j > 0xff:
+            if self.j >= self.bits_per_chunk:
                 self.j = 0
             self.i += 1
             return elem

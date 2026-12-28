@@ -4,8 +4,8 @@ from collections.abc import Iterable, Sequence as ColSequence
 import io
 from remerkleable.core import BackedView, FixedByteLengthViewHelper, \
     chunk_to_int, pack_bits_to_chunks, View, ObjType, ObjParseException, hash_composite, hash_keyword, hash_shape
-from remerkleable.tree import Node, zero_node, Gindex, to_gindex, Link, RootNode, NavigationError,\
-    Root, subtree_fill_to_contents, subtree_fill_to_length, get_depth
+from remerkleable.tree import Node, Gindex, to_gindex, Link, RootNode, NavigationError, \
+    Root, subtree_fill_to_contents, subtree_fill_to_length, get_depth, Hasher
 from remerkleable.basic import boolean, uint256
 from remerkleable.readonly_iters import BitfieldIter
 
@@ -15,19 +15,21 @@ V = TypeVar('V', bound=View)
 def _new_chunk_with_bit(chunk: Node, i: int, v: boolean) -> Node:
     new_chunk_root = bytearray(bytes(chunk.root))  # mutable copy
     if v:
-        new_chunk_root[(i & 0xff) >> 3] |= 1 << (i & 0x7)
+        new_chunk_root[i >> 3] |= 1 << (i & 0x7)
     else:
-        new_chunk_root[(i & 0xff) >> 3] &= (~(1 << (i & 0x7))) & 0xff
+        new_chunk_root[i >> 3] &= (~(1 << (i & 0x7))) & 0xff
     return RootNode(Root(bytes(new_chunk_root)))
 
 
-def deserialize_bits(stream: BinaryIO, scope: int, with_delimiting_bit: bool = False) -> Tuple[PyList[Node], int]:
+def deserialize_bits(stream: BinaryIO, scope: int, hasher: Hasher,
+                     with_delimiting_bit: bool = False) -> Tuple[PyList[Node], int]:
     chunks: PyList[Node] = []
+    bytes_per_chunk = hasher.bytes_per_chunk
     bytelen = scope - 1  # excluding the last byte (which contains the delimiting bit)
-    while scope > 32:
-        chunks.append(RootNode(Root(stream.read(32))))
-        scope -= 32
-    # scope is [1, 32] here
+    while scope > bytes_per_chunk:
+        chunks.append(RootNode(Root(stream.read(bytes_per_chunk))))
+        scope -= bytes_per_chunk
+    # scope is [1, bytes_per_chunk] here
     last_chunk_part = stream.read(scope)
     last_byte = int(last_chunk_part[scope-1])
     if with_delimiting_bit:
@@ -35,26 +37,27 @@ def deserialize_bits(stream: BinaryIO, scope: int, with_delimiting_bit: bool = F
             raise Exception("last byte must not be 0: bitlist requires delimiting bit")
         last_byte_bitlen = last_byte.bit_length() - 1  # excluding the delimiting bit
         bitlen = bytelen * 8 + last_byte_bitlen
-        if bitlen % 256 != 0:
+        if bitlen % (8 * bytes_per_chunk) != 0:
             last_chunk = last_chunk_part[:scope-1] +\
                             (last_byte ^ (1 << last_byte_bitlen)).to_bytes(length=1, byteorder='little')
-            last_chunk += b"\x00" * (32 - len(last_chunk))
-            chunks.append(RootNode(Root(last_chunk)))
+            chunks.append(hasher.pad_leaf(RootNode(Root(last_chunk))))
     else:
         bitlen = bytelen * 8 + last_byte.bit_length()
-        last_chunk = last_chunk_part + (b"\x00" * (32 - len(last_chunk_part)))
-        chunks.append(RootNode(Root(last_chunk)))
+        chunks.append(hasher.pad_leaf(RootNode(Root(last_chunk_part))))
     return chunks, bitlen
 
 
-def serialize_bits(backing: Node, tree_depth: int, bitlen: int, stream: BinaryIO, with_delimiting_bit: bool = False) -> int:
+def serialize_bits(backing: Node, tree_depth: int, bitlen: int, stream: BinaryIO, hasher: Hasher,
+                   with_delimiting_bit: bool = False) -> int:
     if bitlen == 0:
         if with_delimiting_bit:
             stream.write(b"\x01")  # empty bitlist still has a delimiting bit
             return 1
         return 0
 
-    chunk_count = (bitlen + 255) // 256  # excludes delimit bit, this is the backing, not the serialized form
+    bits_per_chunk = 8 * hasher.bytes_per_chunk
+    # excludes delimit bit, this is the backing, not the serialized form
+    chunk_count = (bitlen + bits_per_chunk - 1) // bits_per_chunk
     byte_len = (bitlen + 7) // 8
     full_chunks_count = max(0, chunk_count - 1)
     for chunk_index in range(full_chunks_count):
@@ -63,7 +66,7 @@ def serialize_bits(backing: Node, tree_depth: int, bitlen: int, stream: BinaryIO
 
     last_chunk = backing.getter(to_gindex(chunk_count - 1, tree_depth))
     # write the last chunk, may not be a full chunk
-    last_chunk_bytes_count = byte_len - (full_chunks_count * 32)
+    last_chunk_bytes_count = byte_len - (full_chunks_count * hasher.bytes_per_chunk)
     bytez = last_chunk.root[:last_chunk_bytes_count]
     if not with_delimiting_bit:
         stream.write(bytez)
@@ -79,33 +82,33 @@ def serialize_bits(backing: Node, tree_depth: int, bitlen: int, stream: BinaryIO
     return (bitlen + 7 + 1) // 8  # includes delimit bit in length computation
 
 
-def append_bit(backing: Node, tree_depth: int, i: int, v: boolean) -> Node:
-    chunk_i = i // 256
+def append_bit(backing: Node, tree_depth: int, i: int, v: boolean, hasher: Hasher) -> Node:
+    chunk_i, i = divmod(i, 8 * hasher.bytes_per_chunk)
     target: Gindex = to_gindex(chunk_i, tree_depth)
-    if i & 0xff == 0:
+    if i == 0:
         set_last = backing.setter(target, expand=True)
-        next_backing = set_last(_new_chunk_with_bit(zero_node(0), 0, v))
+        next_backing = set_last(_new_chunk_with_bit(RootNode(hasher.zero_hashes[0]), 0, v))
     else:
         set_last = backing.setter(target)
         chunk = backing.getter(target)
-        next_backing = set_last(_new_chunk_with_bit(chunk, i & 0xff, v))
+        next_backing = set_last(_new_chunk_with_bit(chunk, i, v))
 
     return next_backing
 
 
-def pop_bit(backing: Node, tree_depth: int, i: int) -> Node:
-    chunk_i = i // 256
+def pop_bit(backing: Node, tree_depth: int, i: int, hasher: Hasher) -> Node:
+    chunk_i, i = divmod(i, 8 * hasher.bytes_per_chunk)
     target: Gindex = to_gindex(chunk_i, tree_depth)
-    if i & 0xff == 0:
+    if i == 0:
         set_last = backing.setter(target)
-        next_backing = set_last(zero_node(0))
+        next_backing = set_last(RootNode(hasher.zero_hashes[0]))
     else:
         set_last = backing.setter(target)
         chunk = backing.getter(target)
-        next_backing = set_last(_new_chunk_with_bit(chunk, i & 0xff, boolean(False)))
+        next_backing = set_last(_new_chunk_with_bit(chunk, i, boolean(False)))
 
     # if possible, summarize
-    can_summarize = (target & 1) == 0 and i & 0xff == 0
+    can_summarize = (target & 1) == 0 and i == 0
     if can_summarize:
         # summarize to the highest node possible.
         # I.e. the resulting target must be a right-hand, unless it's the only content node.
@@ -141,9 +144,10 @@ class BitsView(BackedView, ColSequence):
         i = int(i)  # coerce to int, access type can have stricter bit operation typing than necessary.
         if i < 0 or i >= ll:
             raise IndexError(f"cannot get bit {i} in bits of length {ll}")
-        chunk_i = i >> 8
+        bits_per_chunk = 8 * self.__class__._hasher.bytes_per_chunk
+        chunk_i = i // bits_per_chunk
         chunk = self.get_backing().getter(self.chunk_to_gindex(chunk_i))
-        chunk_byte = chunk.root[(i & 0xff) >> 3]
+        chunk_byte = chunk.root[(i % bits_per_chunk) >> 3]
         return boolean((chunk_byte >> (i & 0x7)) & 1)
 
     def set(self, i: int, v: boolean) -> None:
@@ -151,10 +155,11 @@ class BitsView(BackedView, ColSequence):
         i = int(i)  # coerce to int, access type can have stricter bit operation typing than necessary.
         if i < 0 or i >= ll:
             raise IndexError(f"cannot set bit {i} in bits of length {ll}")
-        chunk_i = i >> 8
+        bits_per_chunk = 8 * self.__class__._hasher.bytes_per_chunk
+        chunk_i = i // bits_per_chunk
         chunk_setter_link: Link = self.get_backing().setter(self.chunk_to_gindex(chunk_i))
         chunk = self.get_backing().getter(self.chunk_to_gindex(chunk_i))
-        new_chunk = _new_chunk_with_bit(chunk, i & 0xff, v)
+        new_chunk = _new_chunk_with_bit(chunk, i % bits_per_chunk, v)
         self.set_backing(chunk_setter_link(new_chunk))
 
     def __len__(self):
@@ -230,7 +235,7 @@ class Bitlist(BitsView):
             if len(vals) > limit:
                 raise Exception(f"too many bitlist inputs: {len(vals)}, limit is: {limit}")
             input_bits = list(map(bool, vals))
-            input_nodes = pack_bits_to_chunks(input_bits)
+            input_nodes = pack_bits_to_chunks(input_bits, cls._hasher)
             contents = subtree_fill_to_contents(input_nodes, cls.contents_depth(), cls._hasher)
             kwargs['backing'] = cls._hasher.pair_node(
                 contents, cls._hasher.pad_leaf(uint256(len(input_bits)).get_backing()))
@@ -250,11 +255,13 @@ class Bitlist(BitsView):
         return SpecialBitlistView
 
     def __iter__(self):
-        return BitfieldIter(self.get_backing().get_left(), self.contents_depth(), self.length())
+        return BitfieldIter(self.get_backing().get_left(), self.contents_depth(), self.length(),
+                            self.__class__._hasher.bytes_per_chunk)
 
     @classmethod
     def contents_depth(cls) -> int:  # depth excluding the length mix-in
-        return get_depth((cls.limit() + 255) // 256)
+        bits_per_chunk = 8 * cls._hasher.bytes_per_chunk
+        return get_depth((cls.limit() + bits_per_chunk - 1) // bits_per_chunk)
 
     @classmethod
     def tree_depth(cls) -> int:
@@ -301,7 +308,7 @@ class Bitlist(BitsView):
         i = ll
 
         tree_depth = self.__class__.tree_depth()
-        next_backing = append_bit(self.get_backing(), tree_depth, i, v)
+        next_backing = append_bit(self.get_backing(), tree_depth, i, v, self.__class__._hasher)
 
         set_length = next_backing.rebind_right
         new_length = self.__class__._hasher.pad_leaf(uint256(ll + 1).get_backing())
@@ -315,7 +322,7 @@ class Bitlist(BitsView):
         i = ll - 1
 
         tree_depth = self.__class__.tree_depth()
-        next_backing = pop_bit(self.get_backing(), tree_depth, i)
+        next_backing = pop_bit(self.get_backing(), tree_depth, i, self.__class__._hasher)
 
         set_length = next_backing.rebind_right
         new_length = self.__class__._hasher.pad_leaf(uint256(ll - 1).get_backing())
@@ -350,7 +357,7 @@ class Bitlist(BitsView):
             raise Exception("cannot have empty scope for bitlist, need at least a delimiting bit")
         if scope > cls.max_byte_length():
             raise Exception(f"scope is too large: {scope}, max bitlist byte length is: {cls.max_byte_length()}")
-        chunks, bitlen = deserialize_bits(stream, scope, with_delimiting_bit=True)
+        chunks, bitlen = deserialize_bits(stream, scope, cls._hasher, with_delimiting_bit=True)
         if bitlen > cls.limit():
             raise Exception(f"bitlist too long: {bitlen}, delimiting bit is over limit ({cls.limit()})")
         contents = subtree_fill_to_contents(chunks, cls.contents_depth(), cls._hasher)
@@ -360,7 +367,8 @@ class Bitlist(BitsView):
     def serialize(self, stream: BinaryIO) -> int:
         bitlen = self.length()
         tree_depth = self.__class__.tree_depth()
-        return serialize_bits(self.get_backing(), tree_depth, bitlen, stream, with_delimiting_bit=True)
+        return serialize_bits(self.get_backing(), tree_depth, bitlen, stream, self.__class__._hasher,
+                              with_delimiting_bit=True)
 
     @classmethod
     def navigate_type(cls, key: Any) -> Type[View]:
@@ -377,7 +385,7 @@ class Bitlist(BitsView):
         bit_limit = cls.limit()
         if key < 0 or key >= bit_limit:
             raise KeyError
-        chunk_i = key // 256
+        chunk_i = key // (8 * cls._hasher.bytes_per_chunk)
         return to_gindex(chunk_i, depth)
 
 
@@ -395,7 +403,7 @@ class Bitvector(BitsView, FixedByteLengthViewHelper):
             if len(vals) != veclen:
                 raise Exception(f"incorrect bitvector input: {len(vals)} bits, vector length is: {veclen}")
             input_bits = list(map(bool, vals))
-            input_nodes = pack_bits_to_chunks(input_bits)
+            input_nodes = pack_bits_to_chunks(input_bits, cls._hasher)
             kwargs['backing'] = subtree_fill_to_contents(input_nodes, cls.tree_depth(), cls._hasher)
         return super().__new__(cls, **kwargs)
 
@@ -415,11 +423,13 @@ class Bitvector(BitsView, FixedByteLengthViewHelper):
         return SpecialBitvectorView
 
     def __iter__(self):
-        return BitfieldIter(self.get_backing(), self.__class__.tree_depth(), self.__class__.vector_length())
+        return BitfieldIter(self.get_backing(), self.__class__.tree_depth(), self.__class__.vector_length(),
+                            self.__class__._hasher.bytes_per_chunk)
 
     @classmethod
     def tree_depth(cls) -> int:
-        return get_depth((cls.vector_length() + 255) // 256)
+        bits_per_chunk = 8 * cls._hasher.bytes_per_chunk
+        return get_depth((cls.vector_length() + bits_per_chunk - 1) // bits_per_chunk)
 
     @classmethod
     def vector_length(cls) -> int:
@@ -427,7 +437,9 @@ class Bitvector(BitsView, FixedByteLengthViewHelper):
 
     @classmethod
     def default_node(cls) -> Node:
-        return subtree_fill_to_length(zero_node(0), cls.tree_depth(), ((cls.vector_length() + 255) // 256), cls._hasher)
+        bits_per_chunk = 8 * cls._hasher.bytes_per_chunk
+        chunk_count = (cls.vector_length() + bits_per_chunk - 1) // bits_per_chunk
+        return subtree_fill_to_length(RootNode(cls._hasher.zero_hashes[0]), cls.tree_depth(), chunk_count, cls._hasher)
 
     @classmethod
     def type_repr(cls) -> str:
@@ -467,7 +479,7 @@ class Bitvector(BitsView, FixedByteLengthViewHelper):
     def deserialize(cls: Type[V], stream: BinaryIO, scope: int) -> V:
         if scope != cls.type_byte_length():
             raise Exception(f"scope is invalid: {scope}, bitvector byte length is: {cls.type_byte_length()}")
-        chunks, bitlen = deserialize_bits(stream, scope)
+        chunks, bitlen = deserialize_bits(stream, scope, cls._hasher)
         if bitlen > cls.vector_length():
             raise Exception(f"bitvector too long: {bitlen}, last byte has bits over bit length ({cls.vector_length()})")
         backing = subtree_fill_to_contents(chunks, cls.tree_depth(), cls._hasher)
@@ -476,7 +488,7 @@ class Bitvector(BitsView, FixedByteLengthViewHelper):
     def serialize(self, stream: BinaryIO) -> int:
         bitlen = self.length()
         tree_depth = self.__class__.tree_depth()
-        return serialize_bits(self.get_backing(), tree_depth, bitlen, stream)
+        return serialize_bits(self.get_backing(), tree_depth, bitlen, stream, self.__class__._hasher)
 
     @classmethod
     def navigate_type(cls, key: Any) -> Type[View]:
@@ -491,5 +503,5 @@ class Bitvector(BitsView, FixedByteLengthViewHelper):
         bit_len = cls.vector_length()
         if key < 0 or key >= bit_len:
             raise KeyError
-        chunk_i = key // 256
+        chunk_i = key // (8 * cls._hasher.bytes_per_chunk)
         return to_gindex(chunk_i, depth)

@@ -6,7 +6,7 @@ from typing import Any, Dict, Type
 from random import Random
 
 from remerkleable.complex import Container, Vector, List
-from remerkleable.basic import boolean, bit, uint, byte, uint8, uint16, uint32, uint64, uint128, uint256,\
+from remerkleable.basic import boolean, bit, uint, byte, uint8, uint16, uint32, uint64, uint128, uint256, \
     OperationNotSupported
 from remerkleable.bitfields import Bitvector, Bitlist
 from remerkleable.byte_arrays import ByteList, ByteVector, Bytes32, Bytes48

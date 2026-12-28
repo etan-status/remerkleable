@@ -379,11 +379,11 @@ class ProgressiveByteList(RawBytesView, FixedByteLengthViewHelper, View):
         return len(self)
 
 
-def iter_progressive_bitlist(backing: Node, bitlen: int) -> Iterator[Tuple[Node, int, int, bool]]:
+def iter_progressive_bitlist(backing: Node, bitlen: int, bytes_per_chunk: int) -> Iterator[Tuple[Node, int, int, bool]]:
     yield from []
     tree_depth = 0
     while bitlen > 0:
-        base_bits = 256 << tree_depth
+        base_bits = 8 * bytes_per_chunk << tree_depth
         is_final_chunk = bitlen <= base_bits
         yield backing.get_left(), tree_depth, min(bitlen, base_bits), is_final_chunk
         backing = backing.get_right()
@@ -391,8 +391,8 @@ def iter_progressive_bitlist(backing: Node, bitlen: int) -> Iterator[Tuple[Node,
         tree_depth += 2
 
 
-def to_target_progressive_bitlist(i: int) -> Tuple[Gindex, int, int]:
-    return to_target_progressive(i, elems_per_chunk=256)
+def to_target_progressive_bitlist(i: int, bytes_per_chunk: int) -> Tuple[Gindex, int, int]:
+    return to_target_progressive(i, elems_per_chunk=8 * bytes_per_chunk)
 
 
 class ProgressiveBitlist(BitsView):
@@ -406,7 +406,7 @@ class ProgressiveBitlist(BitsView):
             if len(vals) == 1 and isinstance(vals[0], Iterable):
                 vals = list(vals[0])
             input_bits = list(map(bool, vals))
-            input_nodes = pack_bits_to_chunks(input_bits)
+            input_nodes = pack_bits_to_chunks(input_bits, cls._hasher)
             contents = subtree_fill_progressive(input_nodes, hasher=cls._hasher)
             kwargs['backing'] = cls._hasher.pair_node(
                 contents, cls._hasher.pad_leaf(uint256(len(input_bits)).get_backing()))
@@ -418,10 +418,11 @@ class ProgressiveBitlist(BitsView):
             yield from []
             return
 
+        bytes_per_chunk = self.__class__._hasher.bytes_per_chunk
         for backing, tree_depth, chunk_bitlen, _ in iter_progressive_bitlist(
-            self.get_backing().get_left(), bitlen
+            self.get_backing().get_left(), bitlen, bytes_per_chunk
         ):
-            yield from BitfieldIter(backing, tree_depth, chunk_bitlen)
+            yield from BitfieldIter(backing, tree_depth, chunk_bitlen, bytes_per_chunk)
 
     @classmethod
     def default_node(cls) -> Node:
@@ -455,7 +456,7 @@ class ProgressiveBitlist(BitsView):
         ll = self.length()
         i = ll
 
-        gindex, d, i = to_target_progressive_bitlist(i)
+        gindex, d, i = to_target_progressive_bitlist(i, self.__class__._hasher.bytes_per_chunk)
 
         next_backing = self.get_backing()
         if i == 0:  # Create new subtree
@@ -463,7 +464,7 @@ class ProgressiveBitlist(BitsView):
             next_backing = next_backing.setter(gindex)(hasher.pair_node(hasher.zero_node(d), hasher.zero_node(0)))
         gindex = Gindex(gindex << 1)
         next_backing = next_backing.setter(gindex)(append_bit(
-            next_backing.getter(gindex), d, i, v))
+            next_backing.getter(gindex), d, i, v, self.__class__._hasher))
 
         next_backing = next_backing.setter(RIGHT_GINDEX)(self.__class__._hasher.pad_leaf(uint256(ll + 1).get_backing()))
         self.set_backing(next_backing)
@@ -479,7 +480,7 @@ class ProgressiveBitlist(BitsView):
             self.set_backing(hasher.pair_node(hasher.zero_node(0), RootNode(hasher.zero_hashes[0])))
             return
 
-        gindex, d, i = to_target_progressive_bitlist(i)
+        gindex, d, i = to_target_progressive_bitlist(i, self.__class__._hasher.bytes_per_chunk)
 
         next_backing = self.get_backing()
         if i == 0:  # Delete entire subtree
@@ -487,7 +488,7 @@ class ProgressiveBitlist(BitsView):
         else:
             gindex = Gindex(gindex << 1)
             next_backing = next_backing.setter(gindex)(pop_bit(
-                next_backing.getter(gindex), d, i))
+                next_backing.getter(gindex), d, i, self.__class__._hasher))
 
         next_backing = next_backing.setter(RIGHT_GINDEX)(self.__class__._hasher.pad_leaf(uint256(ll - 1).get_backing()))
         self.set_backing(next_backing)
@@ -516,7 +517,7 @@ class ProgressiveBitlist(BitsView):
     def deserialize(cls: Type[V], stream: BinaryIO, scope: int) -> V:
         if scope < 1:
             raise Exception('cannot have empty scope for progressive bitlist, need at least a delimiting bit')
-        chunks, bitlen = deserialize_bits(stream, scope, with_delimiting_bit=True)
+        chunks, bitlen = deserialize_bits(stream, scope, cls._hasher, with_delimiting_bit=True)
         contents = subtree_fill_progressive(chunks, hasher=cls._hasher)
         backing = cls._hasher.pair_node(contents, cls._hasher.pad_leaf(uint256(bitlen).get_backing()))
         return cls.view_from_backing(backing)
@@ -528,11 +529,12 @@ class ProgressiveBitlist(BitsView):
             return 1
 
         byte_len = 0
+        hasher = self.__class__._hasher
         for backing, tree_depth, chunk_bitlen, is_final_chunk in iter_progressive_bitlist(
-            self.get_backing().get_left(), bitlen
+            self.get_backing().get_left(), bitlen, hasher.bytes_per_chunk
         ):
             byte_len += serialize_bits(
-                backing, tree_depth, chunk_bitlen, stream,
+                backing, tree_depth, chunk_bitlen, stream, hasher,
                 with_delimiting_bit=is_final_chunk,
             )
         return byte_len

@@ -386,14 +386,14 @@ def byte_int_to_byte(b: int) -> bytes:
     return b.to_bytes(length=1, byteorder='little')
 
 
-def pack_bits_to_chunks(items: Iterable[bool]) -> PyList[Node]:
+def pack_bits_to_chunks(items: Iterable[bool], hasher: Hasher) -> PyList[Node]:
     # grouper returns tuples of N=8, bits_to_byte_int takes tuples of 8, but mypy does not follow.
-    return pack_byte_ints_to_chunks(map(bits_to_byte_int, grouper(items, 8, fillvalue=0)))  # type: ignore
+    return pack_byte_ints_to_chunks(map(bits_to_byte_int, grouper(items, 8, fillvalue=0)), hasher)  # type: ignore
 
 
-def pack_byte_ints_to_chunks(items: Iterable[int]) -> PyList[Node]:
+def pack_byte_ints_to_chunks(items: Iterable[int], hasher: Hasher) -> PyList[Node]:
     return [RootNode(Root(b"".join(map(byte_int_to_byte, chunk_bytes))))
-            for chunk_bytes in grouper(items, 32, fillvalue=0)]
+            for chunk_bytes in grouper(items, hasher.bytes_per_chunk, fillvalue=0)]
 
 
 def pack_bytes_to_chunks(bytez: bytes, hasher: Hasher) -> PyList[Node]:
