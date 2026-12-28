@@ -27,7 +27,7 @@ class SubtreeView(BackedView):
         elem_type: Type[View] = self.item_elem_cls(i)
         # basic types are more complicated: we operate on subsections packed into a bottom chunk
         if self.is_packed():
-            elems_per_chunk = 32 // elem_type.type_byte_length()
+            elems_per_chunk = self.__class__._hasher.bytes_per_chunk // elem_type.type_byte_length()
             chunk_i = i // elems_per_chunk
             chunk = self.get_backing().getter(self.chunk_to_gindex(chunk_i))
             return cast(Type[BasicView], elem_type).basic_view_from_backing(chunk, i % elems_per_chunk)
@@ -44,7 +44,7 @@ class SubtreeView(BackedView):
         if self.is_packed():
             # basic types are more complicated: we operate on a subsection of a bottom chunk
             if isinstance(v, BasicView):
-                elems_per_chunk = 32 // v.type_byte_length()
+                elems_per_chunk = self.__class__._hasher.bytes_per_chunk // v.type_byte_length()
                 chunk_i = i // elems_per_chunk
                 target = self.chunk_to_gindex(chunk_i)
                 chunk_setter_link: Link = self.get_backing().setter(target)

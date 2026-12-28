@@ -339,8 +339,8 @@ class BasicView(FixedByteLengthViewHelper, Protocol):
         return cls.decode_bytes(node.root[i*size:(i+1)*size])
 
     @classmethod
-    def pack_views(cls: Type[BV], views: PyList[BV]) -> PyList[Node]:
-        return list(pack_ints_to_chunks((cast(int, v) for v in views), 32 // cls.type_byte_length()))
+    def pack_views(cls: Type[BV], views: PyList[BV], hasher: Hasher) -> PyList[Node]:
+        return list(pack_ints_to_chunks((cast(int, v) for v in views), cls.type_byte_length(), hasher))
 
     def copy(self: V) -> V:
         return self  # basic views do not have to be copied, they are immutable
@@ -367,10 +367,11 @@ def grouper(items: Iterable, n: int, fillvalue=None) -> Iterable[Tuple]:
     return zip_longest(*args, fillvalue=fillvalue)
 
 
-def pack_ints_to_chunks(items: Iterable[int], items_per_chunk: int) -> PyList[Node]:
-    item_byte_len = 32 // items_per_chunk
-    return [RootNode(Root(b"".join(v.to_bytes(length=item_byte_len, byteorder=ENDIANNESS) for v in chunk_elems)))
-            for chunk_elems in grouper(items, items_per_chunk, fillvalue=0)]
+def pack_ints_to_chunks(items: Iterable[int], item_byte_len: int, hasher: Hasher) -> PyList[Node]:
+    items_per_chunk = hasher.bytes_per_chunk // item_byte_len
+    return hasher.pad_leaves([
+        RootNode(Root(b"".join(v.to_bytes(length=item_byte_len, byteorder=ENDIANNESS) for v in chunk_elems)))
+        for chunk_elems in grouper(items, items_per_chunk, fillvalue=0)])
 
 
 def chunk_to_int(chunk: Node) -> int:

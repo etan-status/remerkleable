@@ -112,7 +112,7 @@ class PackedIter:
     stack: PyList[Optional[Node]]
     __slots__ = 'anchor', 'depth', 'i', 'j', 'rootIndex', 'length', 'per_node', 'currentRoot', 'elem_type', 'stack'
 
-    def __init__(self, anchor: Node, depth: int, length: int, elem_type: Type[BasicView]):
+    def __init__(self, anchor: Node, depth: int, length: int, elem_type: Type[BasicView], bytes_per_chunk: int):
         self.anchor = anchor
         self.depth = depth
         self.length = length
@@ -122,7 +122,7 @@ class PackedIter:
         self.stack = [None] * depth
         self.elem_type = elem_type
 
-        self.per_node = 32 // elem_type.type_byte_length()
+        self.per_node = bytes_per_chunk // elem_type.type_byte_length()
         self.j = self.per_node
 
         limit = (1 << depth) * self.per_node
