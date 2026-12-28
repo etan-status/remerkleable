@@ -247,7 +247,7 @@ class ByteList(RawBytesView, FixedByteLengthViewHelper, View):
     def get_backing(self) -> Node:
         return self.__class__._hasher.pair_node(
             subtree_fill_to_contents(pack_bytes_to_chunks(self), self.__class__.contents_depth(), self.__class__._hasher),
-            uint256(len(self)).get_backing()
+            self.__class__._hasher.pad_leaf(uint256(len(self)).get_backing())
         )
 
     @classmethod
@@ -260,7 +260,8 @@ class ByteList(RawBytesView, FixedByteLengthViewHelper, View):
 
     @classmethod
     def default_node(cls) -> Node:
-        return cls._hasher.pair_node(cls._hasher.zero_node(cls.contents_depth()), zero_node(0))  # mix-in 0 as list length
+        return cls._hasher.pair_node(
+            cls._hasher.zero_node(cls.contents_depth()), RootNode(cls._hasher.zero_hashes[0]))  # mix-in 0 as list length
 
     @classmethod
     def navigate_type(cls, key: Any) -> Type[View]:

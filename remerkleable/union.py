@@ -5,7 +5,7 @@ import io
 from remerkleable.core import BackedView, ChildTypes, ObjType, View, ViewHook, \
     chunk_to_int, hash_composite, hash_keyword, hash_shape
 from remerkleable.basic import uint256
-from remerkleable.tree import Node, zero_node, Gindex
+from remerkleable.tree import Gindex, Node, RootNode
 from remerkleable.tree import LEFT_GINDEX, RIGHT_GINDEX
 
 Options = Sequence[PyUnion[Type[View], None]]
@@ -61,8 +61,8 @@ class Union(BackedView):
                 selected_backing = selected_type.default_node()
 
         backing = cls._hasher.pair_node(
-            left=selected_backing,
-            right=uint256(selector).get_backing())
+            left=cls._hasher.pad_leaf(selected_backing),
+            right=cls._hasher.pad_leaf(uint256(selector).get_backing()))
         return super().__new__(cls, backing=backing, hook=hook, **kwargs)
 
     def __class_getitem__(cls, union_options) -> Type["Union"]:
@@ -121,7 +121,7 @@ class Union(BackedView):
         value_node = super().get_backing().get_left()
         selected_type = self.selected_type()
         if selected_type is None:
-            assert value_node.root == zero_node(0).root
+            assert value_node.root == self.__class__._hasher.zero_hashes[0]
             return None
 
         def handle_change(v: View) -> None:
@@ -157,8 +157,8 @@ class Union(BackedView):
         else:
             selected_node = selected_type.coerce_view(value).get_backing()
         self.set_backing(self.__class__._hasher.pair_node(
-            left=selected_node,
-            right=uint256(selector).get_backing()))
+            left=self.__class__._hasher.pad_leaf(selected_node),
+            right=self.__class__._hasher.pad_leaf(uint256(selector).get_backing())))
 
     def __repr__(self):
         val_repr = repr(self.value())
@@ -218,8 +218,8 @@ class Union(BackedView):
         if default_option is None:
             content_node = cls._hasher.zero_node(0)
         else:
-            content_node = default_option.default_node()
-        return cls._hasher.pair_node(content_node, zero_node(0))  # mix-in 0 as selector
+            content_node = cls._hasher.pad_leaf(default_option.default_node())
+        return cls._hasher.pair_node(content_node, RootNode(cls._hasher.zero_hashes[0]))  # mix-in 0 as selector
 
     @classmethod
     def is_fixed_byte_length(cls) -> bool:

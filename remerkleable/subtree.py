@@ -55,4 +55,4 @@ class SubtreeView(BackedView):
                 raise Exception("cannot pack subtree elements that are not basic types")
         else:
             setter_link: Link = self.get_backing().setter(self.chunk_to_gindex(i))
-            self.set_backing(setter_link(v.get_backing()))
+            self.set_backing(setter_link(self.__class__._hasher.pad_leaf(v.get_backing())))

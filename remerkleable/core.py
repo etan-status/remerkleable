@@ -352,7 +352,7 @@ class BasicView(FixedByteLengthViewHelper, Protocol):
 
     def get_backing(self) -> Node:
         bytez = self.encode_bytes()
-        return RootNode(Root(bytez + b"\x00" * (32 - len(bytez))))
+        return RootNode(Root(bytez.ljust(Hasher.default.bytes_per_chunk, b"\x00")))
 
     def set_backing(self, value):
         raise Exception("cannot change the backing of a basic view")
