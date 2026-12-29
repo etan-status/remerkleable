@@ -464,6 +464,7 @@ def test_paths():
 
     assert (Bitlist[123] / 0).navigate_type() == boolean
     assert (Bitlist[123] / "__len__").navigate_type() == uint256
+    assert (Bitlist[123] / "__len__").gindex() == 0b11
     with pytest.raises(KeyError):
         (Bitlist[123] / 123).navigate_type()
 
@@ -472,12 +473,36 @@ def test_paths():
         (ByteVector[4] / 4).navigate_type()
 
     assert (ByteList[4] / 3).navigate_type() == byte
+    assert (ByteList[4] / "__len__").navigate_type() == uint256
+    assert (ByteList[4] / "__len__").gindex() == 0b11
     with pytest.raises(KeyError):
         (ByteList[4] / 4).navigate_type()
 
+    assert (ProgressiveList[uint32] / 7).navigate_type() == uint32
+    assert (ProgressiveList[uint32] / "__len__").navigate_type() == uint256
+    assert (ProgressiveList[uint32] / 7).gindex() == 0b100
+    assert (ProgressiveList[uint32] / 8).gindex() == 0b101000
+    assert (ProgressiveList[FourField] / 5).gindex() == 0b101100000
+    assert (ProgressiveList[FourField] / 5 / 'bar').gindex() == 0b10110000001
+    assert (ProgressiveList[uint32] / "__len__").gindex() == 0b11
+
+    assert (ProgressiveBitlist / 255).navigate_type() == boolean
+    assert (ProgressiveBitlist / "__len__").navigate_type() == uint256
+    assert (ProgressiveBitlist / 255).gindex() == 0b100
+    assert (ProgressiveBitlist / 256).gindex() == 0b101000
+    assert (ProgressiveBitlist / "__len__").gindex() == 0b11
+
     assert (ProgressiveByteList / 31).navigate_type() == byte
+    assert (ProgressiveByteList / "__len__").navigate_type() == uint256
     assert (ProgressiveByteList / 31).gindex() == 0b100
     assert (ProgressiveByteList / 32).gindex() == 0b101000
+    assert (ProgressiveByteList / "__len__").gindex() == 0b11
+
+    for typ in (ProgressiveList[uint32], ProgressiveBitlist, ProgressiveByteList):
+        with pytest.raises(KeyError):
+            _ = typ.navigate_type(-1)
+        with pytest.raises(KeyError):
+            _ = typ.key_to_static_gindex(-1)
 
     class Square(ProgressiveContainer(active_fields=[1, 0, 1])):
         side: uint16

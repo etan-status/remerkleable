@@ -436,6 +436,7 @@ def test_wide_packing():
         for i in range(len(elems)):
             for t, first in ((lst, 8), (vec, 4)):
                 assert (t / i).gindex() == first + i // per_chunk
+            assert (plist / i).gindex() == plist.chunk_to_gindex(i // per_chunk)
         for t in (lst, plist):
             v = t(elems)
             for n in range(len(elems) - 1, -1, -1):

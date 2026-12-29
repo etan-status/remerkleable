@@ -261,6 +261,21 @@ class ProgressiveList(MonoSubtreeView):
         return 0 <= count
 
     @classmethod
+    def navigate_type(cls, key: Any) -> Type[View]:
+        if key == '__len__':
+            return uint256
+        return super().navigate_type(key)
+
+    @classmethod
+    def key_to_static_gindex(cls, key: Any) -> Gindex:
+        if key == '__len__':
+            return RIGHT_GINDEX
+        if key < 0:
+            raise KeyError
+        elems_per_chunk = cls._hasher.bytes_per_chunk // cls.element_cls().type_byte_length() if cls.is_packed() else 1
+        return cls.chunk_to_gindex(key // elems_per_chunk)
+
+    @classmethod
     def is_fixed_byte_length(cls) -> bool:
         return False
 
@@ -342,12 +357,16 @@ class ProgressiveByteList(RawBytesView, FixedByteLengthViewHelper, View):
 
     @classmethod
     def navigate_type(cls, key: Any) -> Type[View]:
+        if key == '__len__':
+            return uint256
         if key < 0:
             raise KeyError
         return byte
 
     @classmethod
     def key_to_static_gindex(cls, key: Any) -> Gindex:
+        if key == '__len__':
+            return RIGHT_GINDEX
         if key < 0:
             raise KeyError
         chunk_i = key // cls._hasher.bytes_per_chunk
@@ -512,6 +531,22 @@ class ProgressiveBitlist(BitsView):
     def chunk_to_gindex(cls, chunk_i: int) -> Gindex:
         gindex, _, _ = to_gindex_progressive(chunk_i)
         return gindex
+
+    @classmethod
+    def navigate_type(cls, key: Any) -> Type[View]:
+        if key == '__len__':
+            return uint256
+        if key < 0:
+            raise KeyError
+        return boolean
+
+    @classmethod
+    def key_to_static_gindex(cls, key: Any) -> Gindex:
+        if key == '__len__':
+            return RIGHT_GINDEX
+        if key < 0:
+            raise KeyError
+        return cls.chunk_to_gindex(key // (8 * cls._hasher.bytes_per_chunk))
 
     @classmethod
     def deserialize(cls: Type[V], stream: BinaryIO, scope: int) -> V:
