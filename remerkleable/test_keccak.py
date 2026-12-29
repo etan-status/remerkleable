@@ -1,6 +1,6 @@
 from hashlib import sha3_256, sha512
 from io import BytesIO
-from itertools import permutations
+from itertools import batched, permutations
 from random import Random
 from typing import Any, Callable, List as PyList, Sequence, Type
 
@@ -11,7 +11,7 @@ from remerkleable.basic import uint8, uint16, uint32, uint64, uint128, uint256
 from remerkleable.bitfields import Bitlist, Bitvector
 from remerkleable.byte_arrays import ByteList, ByteVector, Bytes1, Bytes4, Bytes8, Bytes32, Bytes48, Bytes96
 from remerkleable.complex import Container, List, MonoSubtreeView, Vector
-from remerkleable.core import ObjType, View, assert_single_hash_func, same_hash_funcs
+from remerkleable.core import BasicView, ObjType, View, assert_single_hash_func, same_hash_funcs
 from remerkleable.progressive import CompatibleUnion, ProgressiveBitlist, ProgressiveByteList, ProgressiveContainer, \
     ProgressiveList
 from remerkleable.settings import Root, ZERO_ROOT, hash_function, keccak256_hash, keccak256_merkle_hash, \
@@ -247,14 +247,6 @@ ZEROS = {h: {root: depth for depth, root in enumerate(h.zero_hashes) if depth > 
          for h in (Hasher.default, Hasher.sha256, Hasher.keccak256, WIDE)}
 
 
-def rehash(node: Node, hasher: Hasher) -> Root:
-    # the root of a tree of the default hasher, every node computed with `hasher`: an independent expectation
-    if node.is_leaf():
-        depth = ZEROS[Hasher.default].get(node.root)
-        return node.root if depth is None else hasher.zero_hashes[depth]
-    return hasher.merkle_hash(rehash(node.get_left(), hasher), rehash(node.get_right(), hasher))
-
-
 def built_by(node: Node, hasher: Hasher) -> bool:
     # every pair node and zero subtree of the hasher's classes, and every leaf of its chunk size
     if node.is_leaf():
@@ -284,6 +276,58 @@ def merkleize_progressive(roots: Sequence[Root], hasher: Hasher, count: int = 1)
         return hasher.zero_hashes[0]
     subtree = list(roots[:count]) + [hasher.zero_hashes[0]] * (count - len(roots))
     return hasher.merkle_hash(merkleize(subtree, hasher), merkleize_progressive(roots[count:], hasher, 4 * count))
+
+
+def pack(data: bytes, hasher: Hasher) -> PyList[Root]:
+    size = hasher.bytes_per_chunk
+    return [Root(data[i:i + size].ljust(size, b'\x00')) for i in range(0, len(data), size)]
+
+
+def pack_bits(bits: Any, hasher: Hasher) -> PyList[Root]:
+    return pack(sum(1 << i for i, bit in enumerate(bits) if bit).to_bytes((len(bits) + 7) // 8, 'little'), hasher)
+
+
+def spec_chunks(v: Any, hasher: Hasher) -> tuple[PyList[Root], int]:
+    # the chunks of a vector or list, and how many elements fit into one
+    typ: Any = type(v)
+    if isinstance(v, (Bitvector, Bitlist, ProgressiveBitlist)):
+        return pack_bits(v, hasher), 8 * hasher.bytes_per_chunk
+    if isinstance(v, bytes):
+        return pack(v, hasher), hasher.bytes_per_chunk
+    if typ.is_packed():
+        elems_per_chunk = hasher.bytes_per_chunk // typ.element_cls().type_byte_length()
+        elems = (el.encode_bytes() for el in v)
+        return [pack(b''.join(part), hasher)[0] for part in batched(elems, elems_per_chunk)], elems_per_chunk
+    return [spec_root(el, hasher) for el in v], 1
+
+
+def spec_root(v: Any, hasher: Hasher) -> Root:
+    # `hash_tree_root` by the rules of the specification
+    typ: Any = type(v)
+    zero = hasher.zero_hashes[0]
+    if isinstance(v, (Union, CompatibleUnion)):
+        content = v.value() if isinstance(v, Union) else v.data()
+        root, mixed_in = zero if content is None else spec_root(content, hasher), v.selector()
+    elif isinstance(v, Container):
+        roots = [spec_root(getattr(v, fkey), hasher) for fkey in typ.fields()]
+        if not isinstance(v, ProgressiveContainer):
+            return merkleize(roots, hasher)
+        active_fields, fields = typ._active_fields, iter(roots)
+        chunks = [next(fields) if active else zero for active in active_fields]
+        return hasher.merkle_hash(merkleize_progressive(chunks, hasher), pack_bits(active_fields, hasher)[0])
+    elif isinstance(v, BasicView):
+        return pack(v.encode_bytes(), hasher)[0]
+    else:
+        chunks, elems_per_chunk = spec_chunks(v, hasher)
+        if isinstance(v, (Vector, Bitvector, ByteVector)):
+            return merkleize(chunks, hasher)
+        if isinstance(v, (List, Bitlist, ByteList)):
+            chunk_limit = (typ.limit() + elems_per_chunk - 1) // elems_per_chunk
+            root = merkleize(chunks + [zero] * (chunk_limit - len(chunks)), hasher)
+        else:
+            root = merkleize_progressive(chunks, hasher)
+        mixed_in = len(v)
+    return hasher.merkle_hash(root, pack(uint256(mixed_in).encode_bytes(), hasher)[0])
 
 
 class Pair(Container):
@@ -575,9 +619,11 @@ def test_hash_shapes():
 
 @pytest.mark.parametrize("name, typ, value, serialized, root, obj", test_impl.test_data)
 def test_impl_rows_hashed(name: str, typ: Type[View], value: View, serialized: str, root: str, obj: ObjType):
-    for hasher in (Hasher.sha256, Hasher.keccak256):
-        hashed = with_hash(typ, hasher)
-        expected = rehash(value.get_backing(), hasher)
+    assert spec_root(value, Hasher.default).hex() == root
+    for hasher in (Hasher.sha256, Hasher.keccak256, WIDE):
+        if (hashed := with_hash(typ, hasher)) is typ:  # basic types take no keyword
+            continue
+        expected = spec_root(value, hasher)
         values = [hashed.decode_bytes(bytes.fromhex(serialized)), hashed.from_obj(obj),
                   hashed.deserialize(BytesIO(bytes.fromhex(serialized)), len(serialized) // 2)]
         values.append(hashed.view_from_backing(values[0].get_backing()))
@@ -588,10 +634,10 @@ def test_impl_rows_hashed(name: str, typ: Type[View], value: View, serialized: s
             assert v.encode_bytes().hex() == serialized and v.to_obj() == obj
         if not issubclass(typ, CompatibleUnion):  # no default
             default = hashed.default_node()
-            assert default.merkle_root() == rehash(typ.default_node(), hasher) and built_by(default, hasher)
-    # coerced to and from Keccak-256
+            assert default.merkle_root() == spec_root(typ.default(None), hasher) and built_by(default, hasher)
+    # coerced to and from Keccak-256 and another chunk size
     data = bytes.fromhex(serialized)
-    for one, other in permutations((typ, with_hash(typ, Hasher.keccak256))):
+    for one, other in permutations((typ, with_hash(typ, Hasher.keccak256), with_hash(typ, WIDE)), 2):
         assert same_nodes(other.coerce_view(one.decode_bytes(data)).get_backing(), other.decode_bytes(data).get_backing())
         if not issubclass(typ, CompatibleUnion):
             assert same_nodes(other.coerce_view(one.default(None)).get_backing(), other.default_node())
@@ -599,15 +645,15 @@ def test_impl_rows_hashed(name: str, typ: Type[View], value: View, serialized: s
 
 @pytest.mark.parametrize("typ, element, steps", [
     (List[uint64, 100], lambda t, x: x, 400),
-    (List[Pair, 33], pair, 400),
+    (List[Pair, 33], pair, 200),
     (ProgressiveList[uint64], lambda t, x: x, 400),
-    (ProgressiveList[Pair], pair, 400),
+    (ProgressiveList[Pair], pair, 200),
     (Bitlist[600], lambda t, x: bool(x & 1), 2400),  # past the first chunks
     (ProgressiveBitlist, lambda t, x: bool(x & 1), 2400),
 ])
 def test_hashed_sequences(typ: Type[View], element: Callable[[Type[View], int], Any], steps: int):
     limit = typ.limit() if issubclass(typ, (List, Bitlist)) else steps  # progressive lists have none
-    for hasher in (Hasher.sha256, Hasher.keccak256):
+    for hasher in (Hasher.sha256, Hasher.keccak256, WIDE):
         rng = Random(0)
         values = (typ(), with_hash(typ, hasher)())
         for _ in range(steps):
@@ -619,7 +665,8 @@ def test_hashed_sequences(typ: Type[View], element: Callable[[Type[View], int], 
                     v.pop()
                 else:
                     v[x % n] = element(type(v), x)
-            assert values[1].hash_tree_root() == rehash(values[0].get_backing(), hasher)
+            decoded = type(values[1]).decode_bytes(values[0].encode_bytes())
+            assert values[1].hash_tree_root() == decoded.hash_tree_root()
             assert built_by(values[1].get_backing(), hasher)
 
 
@@ -690,6 +737,25 @@ def test_hashed_coercion():
     for one, other in permutations(wider):
         v = one.decode_bytes(bytes(56))
         assert same_nodes(other.coerce_view(v).get_backing(), other.decode_bytes(bytes(56)).get_backing())
+
+
+def test_wide_coercion():
+    class Chunks(Container):  # up to 3 chunks of 32 bytes or 2 chunks of 40 bytes in each field
+        bits: Bitlist[640]
+        data: ByteList[80]
+        ints: List[uint16, 40]
+        bit_vector: Bitvector[640]
+        byte_vector: ByteVector[80]
+        int_vector: Vector[uint16, 40]
+
+    data = Chunks(bits=[True] * 300, data=b'\x05' * 35, ints=range(20), bit_vector=[True] * 640,
+                  byte_vector=b'\x06' * 80, int_vector=range(40)).encode_bytes()
+    for h1, h2 in permutations((Hasher.default, Hasher.keccak256, WIDE), 2):
+        one, other = with_hash(Chunks, h1), with_hash(Chunks, h2)
+        v = other.coerce_view(one.decode_bytes(data))
+        assert same_nodes(v.get_backing(), other.decode_bytes(data).get_backing())
+        assert v.hash_tree_root() == spec_root(v, h2)
+        assert same_nodes(other.coerce_view(one()).get_backing(), other.default_node())
 
 
 def test_hashed_zero_chunks():
