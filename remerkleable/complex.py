@@ -5,7 +5,7 @@ from collections.abc import Sequence as ColSequence
 from itertools import chain
 import io
 from remerkleable.core import BasicView, ChildTypes, ObjParseException, ObjType, View, ViewHook, OFFSET_BYTE_LENGTH, \
-    cached_in_class, chunk_to_int, hash_composite, hash_keyword, hash_shape, same_hash_funcs
+    cached_in_class, chunk_to_int, hash_composite, hash_keyword, hash_shape, same_tree_layout
 from remerkleable.basic import uint256, uint8, uint32
 from remerkleable.tree import Gindex, Hasher, NavigationError, Node, RootNode, RIGHT_GINDEX, \
     get_depth, subtree_fill_to_contents, subtree_fill_to_length, to_gindex
@@ -357,12 +357,12 @@ class List(MonoSubtreeView):
             if len(vals) > limit:
                 raise Exception(f"too many list inputs: {len(vals)}, limit is: {limit}")
             input_views = []
-            same_hash_func_types = {elem_cls}
+            same_layout_types: set[type] = {elem_cls}
             for el in vals:
-                if type(el) in same_hash_func_types:
+                if type(el) in same_layout_types:
                     input_views.append(el)
-                elif isinstance(el, View) and same_hash_funcs(type(el), elem_cls):
-                    same_hash_func_types.add(type(el))
+                elif same_tree_layout(type(el), elem_cls):
+                    same_layout_types.add(type(el))
                     input_views.append(el)
                 else:
                     input_views.append(elem_cls.coerce_view(el))
@@ -428,7 +428,7 @@ class List(MonoSubtreeView):
         tree_depth = self.__class__.tree_depth()
         elem_type: Type[View] = self.__class__.element_cls()
         is_packed = self.__class__.is_packed()
-        if type(v) is not elem_type and not (isinstance(v, elem_type) and same_hash_funcs(type(v), elem_type)):
+        if type(v) is not elem_type and not (isinstance(v, elem_type) and same_tree_layout(type(v), elem_type)):
             v = elem_type.coerce_view(v)
         next_backing = append_view(self.get_backing(), tree_depth, i, v, elem_type, is_packed, self.__class__._hasher)
 
@@ -476,6 +476,11 @@ class List(MonoSubtreeView):
     @cached_in_class
     def type_tree_shape(cls) -> Any:
         return hash_shape(cls._hasher, (f"l{cls.limit()}", cls.element_cls().type_tree_shape()))
+
+    @classmethod
+    @cached_in_class
+    def type_tree_layout(cls) -> Any:
+        return hash_shape(cls._hasher, (f"l{cls.limit()}", cls.element_cls().type_tree_layout()))
 
     @classmethod
     def is_packed(cls) -> bool:
@@ -571,12 +576,12 @@ class Vector(MonoSubtreeView):
             if len(vals) != vector_length:
                 raise Exception(f"invalid inputs length: {len(vals)}, vector length is: {vector_length}")
             input_views = []
-            same_hash_func_types = {elem_cls}
+            same_layout_types: set[type] = {elem_cls}
             for el in vals:
-                if type(el) in same_hash_func_types:
+                if type(el) in same_layout_types:
                     input_views.append(el)
-                elif isinstance(el, View) and same_hash_funcs(type(el), elem_cls):
-                    same_hash_func_types.add(type(el))
+                elif same_tree_layout(type(el), elem_cls):
+                    same_layout_types.add(type(el))
                     input_views.append(el)
                 else:
                     input_views.append(elem_cls.coerce_view(el))
@@ -678,6 +683,11 @@ class Vector(MonoSubtreeView):
     @cached_in_class
     def type_tree_shape(cls) -> Any:
         return hash_shape(cls._hasher, (f"v{cls.vector_length()}", cls.element_cls().type_tree_shape()))
+
+    @classmethod
+    @cached_in_class
+    def type_tree_layout(cls) -> Any:
+        return hash_shape(cls._hasher, (f"v{cls.vector_length()}", cls.element_cls().type_tree_layout()))
 
     @classmethod
     def vector_length(cls) -> int:
@@ -804,7 +814,7 @@ class Container(_ContainerBase):
             fnode: Node
             if fkey in kwargs:
                 finput = kwargs.pop(fkey)
-                if type(finput) is ftyp or (isinstance(finput, View) and same_hash_funcs(type(finput), ftyp)):
+                if type(finput) is ftyp or same_tree_layout(type(finput), ftyp):
                     fnode = finput.get_backing()
                 else:
                     fnode = ftyp.coerce_view(finput).get_backing()
@@ -938,6 +948,11 @@ class Container(_ContainerBase):
     @cached_in_class
     def type_tree_shape(cls) -> Any:
         return hash_shape(cls._hasher, tuple((fkey, ftype.type_tree_shape()) for fkey, ftype in cls.fields().items()))
+
+    @classmethod
+    @cached_in_class
+    def type_tree_layout(cls) -> Any:
+        return hash_shape(cls._hasher, ('c', tuple(ftype.type_tree_layout() for ftype in cls.fields().values())))
 
     def __iter__(self):
         tree_depth = self.tree_depth()

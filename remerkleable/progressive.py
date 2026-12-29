@@ -16,7 +16,7 @@ from remerkleable.byte_arrays import RawBytesView
 from remerkleable.core import BackedView, BasicView, ChildTypes, FixedByteLengthViewHelper, ObjParseException, ObjType, \
     View, ViewHook, ViewMeta, OFFSET_BYTE_LENGTH, \
     cached_in_class, chunk_to_int, hash_composite, hash_keyword, hash_shape, pack_bits_to_chunks, pack_bytes_to_chunks, \
-    same_hash_funcs
+    same_tree_layout
 from remerkleable.complex import Container, Fields, MonoSubtreeView, \
     append_view, create_readonly_iter, get_field_val_repr, pop_and_summarize
 from remerkleable.readonly_iters import BitfieldIter, NodeIter
@@ -114,12 +114,12 @@ class ProgressiveList(MonoSubtreeView):
                     vals = list(bytes.fromhex(val))
         input_views = []
         if len(vals) > 0:
-            same_hash_func_types = {elem_cls}
+            same_layout_types: set[type] = {elem_cls}
             for el in vals:
-                if type(el) in same_hash_func_types:
+                if type(el) in same_layout_types:
                     input_views.append(el)
-                elif isinstance(el, View) and same_hash_funcs(type(el), elem_cls):
-                    same_hash_func_types.add(type(el))
+                elif same_tree_layout(type(el), elem_cls):
+                    same_layout_types.add(type(el))
                     input_views.append(el)
                 else:
                     input_views.append(elem_cls.coerce_view(el))
@@ -184,7 +184,7 @@ class ProgressiveList(MonoSubtreeView):
         is_packed = self.__class__.is_packed()
         gindex, d, i = to_target_progressive_elem(elem_type, is_packed, i, self.__class__._hasher.bytes_per_chunk)
 
-        if type(v) is not elem_type and not (isinstance(v, elem_type) and same_hash_funcs(type(v), elem_type)):
+        if type(v) is not elem_type and not (isinstance(v, elem_type) and same_tree_layout(type(v), elem_type)):
             v = elem_type.coerce_view(v)
 
         next_backing = self.get_backing()
@@ -258,6 +258,11 @@ class ProgressiveList(MonoSubtreeView):
         return hash_shape(cls._hasher, ('l', cls.element_cls().type_tree_shape()))
 
     @classmethod
+    @cached_in_class
+    def type_tree_layout(cls) -> Any:
+        return hash_shape(cls._hasher, ('l', cls.element_cls().type_tree_layout()))
+
+    @classmethod
     def is_valid_count(cls, count: int) -> bool:
         return 0 <= count
 
@@ -312,10 +317,6 @@ class ProgressiveByteList(RawBytesView, FixedByteLengthViewHelper, View):
         if cls is ProgressiveByteList and 'hash' in kwargs:
             return hash_composite(cls, args, kwargs)
         return super().__new__(cls, *args, **kwargs)
-
-    @classmethod
-    def type_children(cls) -> ChildTypes:
-        return (('element', byte),)  # so hash_funcs is that of ProgressiveList[byte]
 
     @classmethod
     def default_bytes(cls) -> bytes:
@@ -682,7 +683,7 @@ class ProgressiveContainer(Container):
                         field_index += 1
                     if fkey in kwargs:
                         finput = kwargs.pop(fkey)
-                        if type(finput) is ftyp or (isinstance(finput, View) and same_hash_funcs(type(finput), ftyp)):
+                        if type(finput) is ftyp or same_tree_layout(type(finput), ftyp):
                             fnode = finput.get_backing()
                         else:
                             fnode = ftyp.coerce_view(finput).get_backing()
@@ -765,6 +766,12 @@ class ProgressiveContainer(Container):
     def type_tree_shape(cls) -> Any:
         return hash_shape(cls._hasher, tuple(
             (cls._field_indices[fkey], fkey, ftype.type_tree_shape()) for fkey, ftype in cls.fields().items()))
+
+    @classmethod
+    @cached_in_class
+    def type_tree_layout(cls) -> Any:
+        return hash_shape(cls._hasher, ('p', tuple(
+            (cls._field_indices[fkey], ftype.type_tree_layout()) for fkey, ftype in cls.fields().items())))
 
     @classmethod
     def navigate_type(cls, key: Any) -> Type[View]:
@@ -908,7 +915,7 @@ class CompatibleUnion(BackedView):
                 selected_type = cls.options()[selector]
 
                 if data is not None:
-                    if type(data) is selected_type or (isinstance(data, View) and same_hash_funcs(type(data), selected_type)):
+                    if type(data) is selected_type or same_tree_layout(type(data), selected_type):
                         node = data.get_backing()
                     else:
                         node = selected_type.coerce_view(data).get_backing()
@@ -952,7 +959,7 @@ class CompatibleUnion(BackedView):
         selected_type = self.__class__.options()[selector]
 
         if data is not None:
-            if type(data) is selected_type or (isinstance(data, View) and same_hash_funcs(type(data), selected_type)):
+            if type(data) is selected_type or same_tree_layout(type(data), selected_type):
                 node = data.get_backing()
             else:
                 node = selected_type.coerce_view(data).get_backing()
@@ -979,6 +986,12 @@ class CompatibleUnion(BackedView):
     def type_tree_shape(cls) -> Any:
         return hash_shape(cls._hasher, (
             'u', merge_shapes(frozenset({option.type_tree_shape() for option in cls.options().values()}))))
+
+    @classmethod
+    @cached_in_class
+    def type_tree_layout(cls) -> Any:
+        return hash_shape(cls._hasher, ('u', tuple(
+            (selector, option.type_tree_layout()) for selector, option in sorted(cls.options().items()))))
 
     @classmethod
     def is_packed(cls) -> bool:

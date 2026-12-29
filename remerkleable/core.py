@@ -130,21 +130,10 @@ def hash_shape(hasher: Hasher, shape: Any) -> Any:
     return shape if hasher.merkle_hash is Hasher.default.merkle_hash else (id(hasher.merkle_hash), shape)
 
 
-def hash_funcs(typ: Any) -> Any:
-    # getattr would find a base class's value, and an lru_cache would keep the class alive
-    try:
-        return typ.__dict__['_hash_funcs']
-    except KeyError:
-        pass
-    hasher = getattr(typ, '_hasher', None)
-    funcs = None if hasher is None else (
-        id(hasher.merkle_hash), tuple(None if child is None else hash_funcs(child) for _, child in typ.type_children()))
-    typ._hash_funcs = funcs
-    return funcs
-
-
-def same_hash_funcs(view_type: Any, typ: Any) -> bool:
-    return hash_funcs(view_type) == hash_funcs(typ)
+def same_tree_layout(view_type: Any, typ: Any) -> bool:
+    if View not in view_type.__mro__:  # performance trick, issubclass is slow with many view classes
+        return False
+    return view_type.type_tree_layout() == typ.type_tree_layout()
 
 
 def assert_single_hash_func(typ: Any, hasher: Hasher) -> None:
@@ -206,6 +195,14 @@ class View(Protocol, metaclass=ViewMeta):
     @classmethod
     def type_tree_shape(cls) -> Any:
         raise NotImplementedError
+
+    @classmethod
+    def type_tree_layout(cls) -> Any:
+        # type_tree_shape without field names, and with the options of a union by selector
+        try:
+            return cls.type_tree_shape()
+        except NotImplementedError:
+            return id(cls)  # equal to no other type
 
     @classmethod
     def navigate_type(cls, key: Any) -> Type["View"]:

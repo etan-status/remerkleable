@@ -207,6 +207,12 @@ class Union(BackedView):
         return hash_shape(cls._hasher, shape)
 
     @classmethod
+    @cached_in_class
+    def type_tree_layout(cls) -> Any:
+        return hash_shape(cls._hasher, ('u', tuple(
+            0 if option is None else option.type_tree_layout() for option in cls.options())))
+
+    @classmethod
     def coerce_view(cls: Type[V], v: Any) -> V:
         return cls(selector=v.selector(), value=v.value())  # type: ignore
 
