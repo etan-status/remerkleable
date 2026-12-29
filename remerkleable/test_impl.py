@@ -1286,6 +1286,15 @@ def test_container_equality(base_typs: PyList[Type[View]]):
     assert B(x=1, y=2, z=3, v=4).encode_bytes() == ContainerB(x=1, y=2, z=3, v=4).encode_bytes()
 
 
+def test_bytelist_scope():
+    stream = io.BytesIO(bytes.fromhex("0203040506"))
+    with pytest.raises(ValueError):
+        _ = ByteList[8].deserialize(stream, -1)
+    assert stream.tell() == 0
+    with pytest.raises(ValueError):
+        _ = ByteList[8].deserialize(stream, 6)
+
+
 def test_progressive():
     class X(Container):
         A: ProgressiveList[SingleFieldTestStruct]

@@ -303,7 +303,12 @@ class ByteList(RawBytesView, FixedByteLengthViewHelper, View):
 
     @classmethod
     def deserialize(cls: Type[BL], stream: BinaryIO, scope: int) -> BL:
-        return cls.decode_bytes(stream.read(scope))
+        if scope < 0:
+            raise ValueError(f"invalid {cls.type_repr()} size: {scope}")
+        bytez = stream.read(scope)
+        if len(bytez) != scope:
+            raise ValueError(f"incorrect byte length: {len(bytez)}, expected {scope}")
+        return cls.decode_bytes(bytez)
 
     def value_byte_length(self) -> int:
         return len(self)
