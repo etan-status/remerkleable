@@ -722,10 +722,46 @@ def test_type_tree_shape_cached():
 
     assert Small.type_tree_shape() == (('a', 8),)
     assert Large.type_tree_shape() == (('a', 8), ('b', 16))
+    assert Large.type_tree_layout() == ('c', (8, 16))
     large = ref(Large)
     del Large
     _ = collect()
     assert large() is None
+
+
+def test_basic_width():
+    # a basic value of another width is refused by every type that holds it, on construction as on writes
+    class A(Container):
+        x: uint64
+
+    class B(ProgressiveContainer(active_fields=[1])):
+        x: uint64
+
+    lst, vec, plist = List[uint64, 4](1), Vector[uint64, 1](1), ProgressiveList[uint64](1)
+    union, cu, a, b = Union[None, uint64](), CompatibleUnion({1: uint64})(selector=1), A(), B()
+    for v in (uint32(5), uint128(5), uint128(1 << 64)):
+        for typ in (List[uint64, 4], Vector[uint64, 1], ProgressiveList[uint64]):
+            with pytest.raises(ValueError):
+                _ = typ(v)
+        for typ in (A, B):
+            with pytest.raises(ValueError):
+                _ = typ(x=v)
+        with pytest.raises(ValueError):
+            _ = type(union)(selector=1, value=v)
+        with pytest.raises(ValueError):
+            _ = type(cu)(selector=1, data=v)
+        for held in (lst, plist):
+            with pytest.raises(ValueError):
+                _ = held.append(v)
+        for held in (lst, vec, plist):
+            with pytest.raises(ValueError):
+                held[0] = v
+        for held in (union, cu):
+            with pytest.raises(ValueError):
+                _ = held.change(1, v)
+        for held in (a, b):
+            with pytest.raises(ValueError):
+                setattr(held, 'x', v)
 
 
 def test_compatible_union():
@@ -769,6 +805,8 @@ def test_compatible_union():
     assert Square.type_tree_shape() == ((0, 'side', 16), (2, 'color', 8))
     assert Circle.type_tree_shape() == ((1, 'radius', 16), (2, 'color', 8))
     assert Shape.type_tree_shape() == ('u', ((0, 'side', 16), (1, 'radius', 16), (2, 'color', 8)))
+    assert Square.type_tree_layout() == ('p', ((0, 16), (2, 8)))
+    assert Shape.type_tree_layout() == ('u', ((1, ('p', ((0, 16), (2, 8)))), (2, ('p', ((1, 16), (2, 8))))))
 
     class SquareContainer(Container):
         shape: Square
@@ -816,6 +854,7 @@ def test_compatible_union():
     ShapeListUnion = CompatibleUnion({1: ProgressiveList[Square], 2: ProgressiveList[Circle]})
 
     assert ShapeList.type_tree_shape() == ('l', ('u', ((0, 'side', 16), (1, 'radius', 16), (2, 'color', 8))))
+    assert ShapeList.type_tree_layout() == ('l', Shape.type_tree_layout())
     assert ShapeListUnion.type_tree_shape() == ('u', ('l', ((0, 'side', 16), (1, 'radius', 16), (2, 'color', 8))))
 
     with pytest.raises(TypeError):

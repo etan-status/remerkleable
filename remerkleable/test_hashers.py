@@ -12,7 +12,7 @@ from remerkleable.bitfields import Bitlist, Bitvector
 from remerkleable.byte_arrays import ByteList, ByteVector, Bytes1, Bytes4, Bytes8, Bytes32, Bytes40, Bytes48, Bytes96, \
     hash_tree_root, root_type
 from remerkleable.complex import Container, List, MonoSubtreeView, Vector
-from remerkleable.core import BasicView, ObjType, View, assert_single_hash_func, same_hash_funcs
+from remerkleable.core import BasicView, ObjType, View, assert_single_hash_func, same_tree_layout
 from remerkleable.progressive import CompatibleUnion, ProgressiveBitlist, ProgressiveByteList, ProgressiveContainer, \
     ProgressiveList
 from remerkleable.settings import Root, ZERO_ROOT, shake256_320_zero_hashes, zero_hashes, \
@@ -537,6 +537,19 @@ def test_wide_active_fields():
                 more: uint8
 
 
+def wrappers(h: Hasher) -> Sequence[tuple[str, Callable[[Any], Any]]]:
+    base = ProgressiveContainer(active_fields=[1], hash=h)
+    return (
+        ('element', lambda t: List(hash=h)[t, 4]),
+        ('element', lambda t: Vector(hash=h)[t, 2]),
+        ('element', lambda t: ProgressiveList(hash=h)[t]),
+        ('option[1]', lambda t: Union(hash=h)[None, t]),
+        ('option[1]', lambda t: CompatibleUnion({1: t}, hash=h)),
+        ('x', lambda t: type(Container)('Wrapper', (Container(hash=h),), {'__annotations__': {'x': t}})),
+        ('x', lambda t: type(base)('Wrapper', (base,), {'__annotations__': {'x': t}})),
+    )
+
+
 def test_hash_shapes():
     h = Hasher.shake256_320
 
@@ -571,29 +584,17 @@ def test_hash_shapes():
                 List[List[uint8, 4], 2], Union[None, Pair], Vector[uint64, 4], Bitvector[256], ByteVector[32], Single):
         _ = CompatibleUnion({1: with_hash(typ, h), 2: with_hash(typ, h2)}, hash=h)
         assert_single_hash_func(with_hash(typ, h2), h)
-        assert same_hash_funcs(with_hash(typ, h2), with_hash(typ, h))
+        assert same_tree_layout(with_hash(typ, h2), with_hash(typ, h))
         for one, other in permutations((typ, with_hash(typ, sha3_256a), with_hash(typ, sha3_256b), with_hash(typ, h)), 2):
             with pytest.raises(TypeError, match='compatible Merkleization'):
                 _ = CompatibleUnion({1: one, 2: other})
             with pytest.raises(TypeError, match='is Merkleized with'):
                 assert_single_hash_func(one, other._hasher)
-            assert not same_hash_funcs(one, other)
-    assert same_hash_funcs(ProgressiveByteList, ProgressiveList[uint8])
-    assert not same_hash_funcs(ProgressiveByteList, ByteList[8])
+            assert not same_tree_layout(one, other)
+    assert same_tree_layout(ProgressiveByteList, ProgressiveList[uint8])
+    assert not same_tree_layout(ProgressiveByteList, ByteList[8])
 
     # a type holds types of its own hash function only
-    def wrappers(h: Hasher) -> Sequence[tuple[str, Callable[[Any], Any]]]:
-        base = ProgressiveContainer(active_fields=[1], hash=h)
-        return (
-            ('element', lambda t: List(hash=h)[t, 4]),
-            ('element', lambda t: Vector(hash=h)[t, 2]),
-            ('element', lambda t: ProgressiveList(hash=h)[t]),
-            ('option[1]', lambda t: Union(hash=h)[None, t]),
-            ('option[1]', lambda t: CompatibleUnion({1: t}, hash=h)),
-            ('x', lambda t: type(Container)('Wrapper', (Container(hash=h),), {'__annotations__': {'x': t}})),
-            ('x', lambda t: type(base)('Wrapper', (base,), {'__annotations__': {'x': t}})),
-        )
-
     for outer, inner in permutations((Hasher.default, h)):
         for name, wrap in wrappers(outer):
             for typ in (Bytes32, Pair):
@@ -605,7 +606,7 @@ def test_hash_shapes():
     for typ in (List[uint64, 4], Vector[uint64, 4], Bitvector[256], ByteVector[32], Single):
         _ = CompatibleUnion({1: typ, 2: with_hash(typ, Hasher.sha256), 3: with_hash(typ, default2)})
         assert_single_hash_func(with_hash(typ, default2), Hasher.sha256)
-        assert same_hash_funcs(with_hash(typ, default2), typ)
+        assert same_tree_layout(with_hash(typ, default2), typ)
 
     # coerced to and from a function that the library does not have
     pair = Pair(a=7, b=[1, 2, 3])
@@ -693,29 +694,30 @@ def test_hashed_sequences(typ: Type[View], element: Callable[[Type[View], int], 
             assert built_by(values[1].get_backing(), hasher)
 
 
+def nested(slot: Type[View], hasher: Hasher, base: View, e: View) -> PyList[View]:
+    # every construction, append, set and change that puts `e` into a slot of type `slot`; `base` fills the others
+    lst, vec, plist = List(hash=hasher)[slot, 4], Vector(hash=hasher)[slot, 2], ProgressiveList(hash=hasher)[slot]
+    union, cu = Union(hash=hasher)[None, slot], CompatibleUnion({1: slot}, hash=hasher)
+    wrappers = [type(c)('Wrapper', (c,), {'__annotations__': {'x': slot}})
+                for c in (Container(hash=hasher), ProgressiveContainer(active_fields=[1], hash=hasher))]
+    appended, assigned = [lst(), plist()], [lst(base), vec(base, base), plist(base)]
+    changed = [union(), cu(selector=1, data=base)]
+    for v in appended:
+        v.append(e)
+    for v in assigned:
+        v[0] = e
+    for v in changed:
+        v.change(1, e)
+    fields = [w(x=base) for w in wrappers]
+    for v in fields:
+        v.x = e
+    built = [lst(e), lst([e]), vec(e, e), vec([e, base]), plist(e), union(selector=1, value=e),
+             cu(selector=1, data=e)] + [w(x=e) for w in wrappers]
+    return built + appended + assigned + changed + fields
+
+
 def test_hashed_coercion():
     # a value of another hash function goes into a slot as its bytes decoded by the slot's type
-    def nested(slot: Type[View], hasher: Hasher, base: View, e: View) -> PyList[View]:
-        # every construction, append, set and change that puts `e` into a slot of type `slot`; `base` fills the others
-        lst, vec, plist = List(hash=hasher)[slot, 4], Vector(hash=hasher)[slot, 2], ProgressiveList(hash=hasher)[slot]
-        union, cu = Union(hash=hasher)[None, slot], CompatibleUnion({1: slot}, hash=hasher)
-        wrappers = [type(c)('Wrapper', (c,), {'__annotations__': {'x': slot}})
-                    for c in (Container(hash=hasher), ProgressiveContainer(active_fields=[1], hash=hasher))]
-        appended, assigned = [lst(), plist()], [lst(base), vec(base, base), plist(base)]
-        changed = [union(), cu(selector=1, data=base)]
-        for v in appended:
-            v.append(e)
-        for v in assigned:
-            v[0] = e
-        for v in changed:
-            v.change(1, e)
-        fields = [w(x=base) for w in wrappers]
-        for v in fields:
-            v.x = e
-        built = [lst(e), lst([e]), vec(e, e), vec([e, base]), plist(e), union(selector=1, value=e),
-                 cu(selector=1, data=e)] + [w(x=e) for w in wrappers]
-        return built + appended + assigned + changed + fields
-
     class Lists(Container):
         bits: Bitlist[600]
         data: ByteList[100]
@@ -758,6 +760,53 @@ def test_hashed_coercion():
     for one, other in permutations(wider):
         v = one.decode_bytes(bytes(56))
         assert same_nodes(other.coerce_view(v).get_backing(), other.decode_bytes(bytes(56)).get_backing())
+
+
+def test_embedded_trees():
+    # a value goes into a slot as the slot's type builds it, whatever limit or kind its own type has
+    class Named(Container):
+        c: uint64
+        d: List[uint16, 5]
+
+    class More(Pair):
+        c: uint64
+
+    class Limit(Pair):
+        b: List[uint16, 50]
+
+    pair = Pair(a=7, b=[1, 2, 3])
+    ints, abc, bits = List[uint64, 4](1, 2), ByteList[33](b'abc'), [True] * 300
+    for value, v in (
+            (ints, List[uint64, 8](1, 2)), (ints, ProgressiveList[uint64](1, 2)), (ProgressiveList[uint64](1, 2), ints),
+            (abc, ByteList[32](b'abc')), (abc, ProgressiveByteList(b'abc')), (ProgressiveByteList(b'abc'), abc),
+            (abc, List[uint8, 33](b'abc')), (List[uint8, 33](b'abc'), ByteList[32](b'abc')),
+            (Bitlist[300](bits), Bitlist[600](bits)), (ProgressiveBitlist(bits), Bitlist[600](bits)),
+            (Bitvector[300](bits), Bitlist[300](bits)), (List[Pair, 4](pair), List[Pair, 2](pair)),
+            (List[List[uint8, 4], 2]([1, 2], [3]), List[List[uint8, 8], 2]([1, 2], [3])),
+            (pair, Limit(a=7, b=[1, 2, 3])), (pair, More(a=7, b=[1, 2, 3], c=4)),
+            (Union[None, List[uint64, 4]](selector=1, value=ints), Union[None, List[uint64, 8]](selector=1, value=ints)),
+            (CompatibleUnion({1: Pair, 2: Pair})(selector=1, data=pair),
+             CompatibleUnion({1: Limit})(selector=1, data=Limit(a=7, b=[1, 2, 3]))),
+    ):
+        for hasher in (Hasher.default, SHA3_256, Hasher.shake256_320):
+            built, other = [with_hash(type(x), hasher).decode_bytes(x.encode_bytes()) for x in (value, v)]
+            for got, expected in zip(nested(type(built), hasher, built, other), nested(type(built), hasher, built, built)):
+                assert same_nodes(got.get_backing(), expected.get_backing())
+    for _, wrap in wrappers(Hasher.default):
+        assert same_tree_layout(wrap(Named), wrap(Pair))
+    assert same_tree_layout(CompatibleUnion({2: Pair, 1: Pair}), CompatibleUnion({1: Pair, 2: Pair}))
+
+
+def test_own_view_type():
+    class Own(MonoSubtreeView):  # a type that no factory of the library makes, and that states no shape
+        pass
+
+    class Other(Own):
+        pass
+
+    assert same_tree_layout(List[Own, 4], List[Own, 4]) and not same_tree_layout(List[Own, 5], List[Own, 4])
+    for typ in (Other, Vector[uint64, 4]):
+        assert not same_tree_layout(typ, Own) and not same_tree_layout(Own, typ)
 
 
 def test_wide_coercion():
