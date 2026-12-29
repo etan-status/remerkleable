@@ -1,5 +1,5 @@
 from typing import Literal, Union as PyUnion, NewType, Callable, List as PyList
-from hashlib import new as _new, sha256, shake_256
+from hashlib import sha256, shake_256
 
 # To override the endianness
 ENDIANNESS: PyUnion[Literal['little'], Literal['big']] = 'little'
@@ -22,27 +22,6 @@ def sha256_merkle_hash(left: Root, right: Root) -> Root:
 sha256_zero_hashes: PyList[Root] = [ZERO_ROOT]
 for _ in range(255):
     sha256_zero_hashes.append(sha256_merkle_hash(sha256_zero_hashes[-1], sha256_zero_hashes[-1]))
-
-
-# copied for each hash: faster on CPython than finding the function by its name
-_KECCAK_256 = _new('keccak-256', usedforsecurity=False)  # needs OpenSSL 3.2 or newer
-
-
-def keccak256_hash(data: bytes) -> bytes:
-    h = _KECCAK_256.copy()
-    h.update(data)
-    return h.digest()
-
-
-def keccak256_merkle_hash(left: Root, right: Root) -> Root:
-    h = _KECCAK_256.copy()
-    h.update(left + right)
-    return Root(h.digest())
-
-
-keccak256_zero_hashes: PyList[Root] = [ZERO_ROOT]
-for _ in range(255):
-    keccak256_zero_hashes.append(keccak256_merkle_hash(keccak256_zero_hashes[-1], keccak256_zero_hashes[-1]))
 
 
 def shake256_320_hash(data: bytes) -> bytes:

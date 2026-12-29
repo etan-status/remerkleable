@@ -1,7 +1,6 @@
 from typing import Callable, ClassVar, NewType, List, Optional, Protocol, Type, TypeVar, Iterable, Iterator, Tuple
-from remerkleable.settings import Root, keccak256_zero_hashes, sha256_zero_hashes, shake256_320_zero_hashes, zero_hashes, \
-    hash_function, keccak256_hash, keccak256_merkle_hash, merkle_hash, sha256_hash, sha256_merkle_hash, \
-    shake256_320_hash, shake256_320_merkle_hash
+from remerkleable.settings import Root, sha256_zero_hashes, shake256_320_zero_hashes, zero_hashes, \
+    hash_function, merkle_hash, sha256_hash, sha256_merkle_hash, shake256_320_hash, shake256_320_merkle_hash
 
 
 # Get the depth required for a given element count
@@ -132,7 +131,6 @@ class Hasher:
 
     default: ClassVar["Hasher"]
     sha256: ClassVar["Hasher"]
-    keccak256: ClassVar["Hasher"]
     shake256_320: ClassVar["Hasher"]
 
     def __init__(self, name: str, hash: Callable[[bytes], bytes], merkle_hash: Callable[[Root, Root], Root],
@@ -316,14 +314,6 @@ class Sha256RootNode(RootNode):
     __slots__ = ()
 
 
-class Keccak256PairNode(PairNode):
-    __slots__ = ()
-
-
-class Keccak256RootNode(RootNode):
-    __slots__ = ()
-
-
 class Shake256_320PairNode(PairNode):
     __slots__ = ()
 
@@ -334,8 +324,6 @@ class Shake256_320RootNode(RootNode):
 
 Hasher.default = Hasher('default', hash_function, merkle_hash, zero_hashes, PairNode, RootNode)
 Hasher.sha256 = Hasher('sha256', sha256_hash, sha256_merkle_hash, sha256_zero_hashes, Sha256PairNode, Sha256RootNode)
-Hasher.keccak256 = Hasher('keccak256', keccak256_hash, keccak256_merkle_hash, keccak256_zero_hashes,
-                          Keccak256PairNode, Keccak256RootNode)
 Hasher.shake256_320 = Hasher('shake256_320', shake256_320_hash, shake256_320_merkle_hash, shake256_320_zero_hashes,
                              Shake256_320PairNode, Shake256_320RootNode)
 Node.hasher = Hasher.default
