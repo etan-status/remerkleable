@@ -1,8 +1,8 @@
 from functools import lru_cache
 from typing import Optional, Any, TypeVar, Type, BinaryIO
 from types import GeneratorType
-from remerkleable.tree import Node, RootNode, Root, subtree_fill_to_contents, get_depth, to_gindex, \
-    subtree_fill_to_length, Gindex, Hasher
+from remerkleable.tree import Gindex, Hasher, Node, Root, RootNode, RIGHT_GINDEX, \
+    get_depth, subtree_fill_to_contents, subtree_fill_to_length, to_gindex
 from remerkleable.core import FixedByteLengthViewHelper, ObjParseException, ObjType, View, ViewHook, \
     assert_single_hash_func, chunk_to_int, hash_composite, hash_keyword, hash_shape, pack_bytes_to_chunks
 from remerkleable.basic import byte, uint256
@@ -272,12 +272,16 @@ class ByteList(RawBytesView, FixedByteLengthViewHelper, View):
 
     @classmethod
     def navigate_type(cls, key: Any) -> Type[View]:
+        if key == '__len__':
+            return uint256
         if key < 0 or key >= cls.limit():
             raise KeyError
         return byte
 
     @classmethod
     def key_to_static_gindex(cls, key: Any) -> Gindex:
+        if key == '__len__':
+            return RIGHT_GINDEX
         depth = cls.tree_depth()
         byte_limit = cls.limit()
         if key < 0 or key >= byte_limit:

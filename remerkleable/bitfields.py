@@ -4,8 +4,8 @@ from collections.abc import Iterable, Sequence as ColSequence
 import io
 from remerkleable.core import BackedView, FixedByteLengthViewHelper, \
     chunk_to_int, pack_bits_to_chunks, View, ObjType, ObjParseException, hash_composite, hash_keyword, hash_shape
-from remerkleable.tree import Node, Gindex, to_gindex, Link, RootNode, NavigationError, \
-    Root, subtree_fill_to_contents, subtree_fill_to_length, get_depth, Hasher
+from remerkleable.tree import Gindex, Hasher, Link, NavigationError, Node, Root, RootNode, RIGHT_GINDEX, \
+    get_depth, subtree_fill_to_contents, subtree_fill_to_length, to_gindex
 from remerkleable.basic import boolean, uint256
 from remerkleable.readonly_iters import BitfieldIter
 
@@ -381,6 +381,8 @@ class Bitlist(BitsView):
 
     @classmethod
     def key_to_static_gindex(cls, key: Any) -> Gindex:
+        if key == '__len__':
+            return RIGHT_GINDEX
         depth = cls.tree_depth()
         bit_limit = cls.limit()
         if key < 0 or key >= bit_limit:
