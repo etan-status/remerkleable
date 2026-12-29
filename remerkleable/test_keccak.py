@@ -264,7 +264,7 @@ def same_nodes(a: Node, b: Node) -> bool:
 
 def merkleize(roots: Sequence[Root], hasher: Hasher) -> Root:
     # with zero chunks up to a power of two
-    nodes = list(roots) + [hasher.zero_hashes[0]] * ((1 << (len(roots) - 1).bit_length()) - len(roots))
+    nodes = list(roots) + [hasher.zero_hashes[0]] * ((1 << (max(len(roots), 1) - 1).bit_length()) - len(roots))
     while len(nodes) > 1:
         nodes = [hasher.merkle_hash(left, right) for left, right in zip(nodes[::2], nodes[1::2])]
     return nodes[0]
@@ -645,9 +645,9 @@ def test_impl_rows_hashed(name: str, typ: Type[View], value: View, serialized: s
 
 @pytest.mark.parametrize("typ, element, steps", [
     (List[uint64, 100], lambda t, x: x, 400),
-    (List[Pair, 33], pair, 200),
+    (List[Pair, 33], pair, 400),
     (ProgressiveList[uint64], lambda t, x: x, 400),
-    (ProgressiveList[Pair], pair, 200),
+    (ProgressiveList[Pair], pair, 400),
     (Bitlist[600], lambda t, x: bool(x & 1), 2400),  # past the first chunks
     (ProgressiveBitlist, lambda t, x: bool(x & 1), 2400),
 ])
@@ -665,8 +665,7 @@ def test_hashed_sequences(typ: Type[View], element: Callable[[Type[View], int], 
                     v.pop()
                 else:
                     v[x % n] = element(type(v), x)
-            decoded = type(values[1]).decode_bytes(values[0].encode_bytes())
-            assert values[1].hash_tree_root() == decoded.hash_tree_root()
+            assert values[1].hash_tree_root() == spec_root(values[0], hasher)
             assert built_by(values[1].get_backing(), hasher)
 
 
