@@ -3,8 +3,8 @@ from typing import Optional, Any, TypeVar, Type, BinaryIO
 from types import GeneratorType
 from remerkleable.tree import Node, RootNode, Root, subtree_fill_to_contents, get_depth, to_gindex, \
     subtree_fill_to_length, Gindex, Hasher
-from remerkleable.core import View, ViewHook, FixedByteLengthViewHelper, pack_bytes_to_chunks, ObjType, \
-    ObjParseException, chunk_to_int, hash_composite, hash_keyword, hash_shape
+from remerkleable.core import FixedByteLengthViewHelper, ObjParseException, ObjType, View, ViewHook, \
+    assert_single_hash_func, chunk_to_int, hash_composite, hash_keyword, hash_shape, pack_bytes_to_chunks
 from remerkleable.basic import byte, uint256
 
 
@@ -302,3 +302,15 @@ class ByteList(RawBytesView, FixedByteLengthViewHelper, View):
 
     def value_byte_length(self) -> int:
         return len(self)
+
+
+@lru_cache(maxsize=None)
+def root_type(hasher: Hasher) -> type[ByteVector]:
+    return ByteVector(hash=hasher)[hasher.bytes_per_chunk]  # type: ignore
+
+
+def hash_tree_root(value: View, hash: Hasher | None = None) -> ByteVector:
+    if hash is not None:
+        assert_single_hash_func(type(value), hash)
+    hasher = getattr(value, '_hasher', hash or Hasher.default)  # basic types have none
+    return root_type(hasher).decode_bytes(hasher.pad_leaf(value.get_backing()).merkle_root())

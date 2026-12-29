@@ -7,9 +7,10 @@ from typing import Any, Callable, List as PyList, Sequence, Type
 import pytest
 
 from remerkleable import test_impl
-from remerkleable.basic import uint8, uint16, uint32, uint64, uint128, uint256
+from remerkleable.basic import boolean, uint8, uint16, uint32, uint64, uint128, uint256
 from remerkleable.bitfields import Bitlist, Bitvector
-from remerkleable.byte_arrays import ByteList, ByteVector, Bytes1, Bytes4, Bytes8, Bytes32, Bytes48, Bytes96
+from remerkleable.byte_arrays import ByteList, ByteVector, Bytes1, Bytes4, Bytes8, Bytes32, Bytes48, Bytes96, \
+    hash_tree_root, root_type
 from remerkleable.complex import Container, List, MonoSubtreeView, Vector
 from remerkleable.core import BasicView, ObjType, View, assert_single_hash_func, same_hash_funcs
 from remerkleable.progressive import CompatibleUnion, ProgressiveBitlist, ProgressiveByteList, ProgressiveContainer, \
@@ -617,6 +618,31 @@ def test_hash_shapes():
                               other.decode_bytes(data).get_backing())
 
 
+def test_hash_tree_root():
+    k = Hasher.keccak256
+    for hasher, name in ((Hasher.default, 'ByteVector[32]'), (Hasher.sha256, 'ByteVector(hash=Hasher.sha256)[32]'),
+                         (k, 'ByteVector(hash=Hasher.keccak256)[32]'), (WIDE, 'ByteVector(hash=Hasher.wide)[40]')):
+        assert root_type(hasher) is root_type(hasher) and root_type(hasher).type_repr() == name
+
+    # a basic value takes the chunk size of the hasher that is named
+    for v in (boolean(True), uint8(1), uint64(1), uint256(1)):
+        for root, hasher, size in ((hash_tree_root(v), Hasher.default, 32), (hash_tree_root(v, hash=k), k, 32),
+                                   (hash_tree_root(v, hash=WIDE), WIDE, 40)):
+            assert root == b'\x01' + bytes(size - 1) and type(root) is root_type(hasher)
+
+    # a composite value has the hasher of its type, and naming another hash function is an error
+    for typ in (Single, Bytes1, List[uint64, 4], Union[None, uint8]):
+        for hasher in (Hasher.default, Hasher.sha256, k, WIDE):
+            hashed = with_hash(typ, hasher).default(None)
+            assert type(hash_tree_root(hashed)) is type(hash_tree_root(hashed, hash=hasher)) is root_type(hasher)
+            assert hash_tree_root(hashed) == hash_tree_root(hashed, hash=hasher) == hashed.hash_tree_root()
+            for other in (h for h in (Hasher.default, k, WIDE) if h.merkle_hash is not hasher.merkle_hash):
+                with pytest.raises(TypeError) as e:
+                    _ = hash_tree_root(hashed, hash=other)
+                assert str(e.value) == f'{type(hashed).__name__} is Merkleized with {hasher!r}, not {other!r}'
+        assert type(hash_tree_root(typ.default(None), hash=Hasher.sha256)) is root_type(Hasher.default)  # same function
+
+
 @pytest.mark.parametrize("name, typ, value, serialized, root, obj", test_impl.test_data)
 def test_impl_rows_hashed(name: str, typ: Type[View], value: View, serialized: str, root: str, obj: ObjType):
     assert spec_root(value, Hasher.default).hex() == root
@@ -630,7 +656,7 @@ def test_impl_rows_hashed(name: str, typ: Type[View], value: View, serialized: s
         if issubclass(typ, (Bitlist, Bitvector, ProgressiveBitlist)):
             values.append(hashed(list(values[0])))
         for v in values:
-            assert v.hash_tree_root() == expected and built_by(v.get_backing(), hasher)
+            assert v.hash_tree_root() == hash_tree_root(v) == expected and built_by(v.get_backing(), hasher)
             assert v.encode_bytes().hex() == serialized and v.to_obj() == obj
         if not issubclass(typ, CompatibleUnion):  # no default
             default = hashed.default_node()
