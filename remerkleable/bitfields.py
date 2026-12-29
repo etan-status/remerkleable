@@ -1,8 +1,7 @@
-from functools import lru_cache
 from typing import BinaryIO, List as PyList, Any, Tuple, TypeVar, Type
 from collections.abc import Iterable, Sequence as ColSequence
 import io
-from remerkleable.core import BackedView, FixedByteLengthViewHelper, \
+from remerkleable.core import BackedView, FixedByteLengthViewHelper, cached_in_class, \
     chunk_to_int, pack_bits_to_chunks, View, ObjType, ObjParseException, hash_composite, hash_keyword, hash_shape
 from remerkleable.tree import Gindex, Hasher, Link, NavigationError, Node, Root, RootNode, RIGHT_GINDEX, \
     get_depth, subtree_fill_to_contents, subtree_fill_to_length, to_gindex
@@ -281,7 +280,7 @@ class Bitlist(BitsView):
         return f"Bitlist{hash_keyword(cls._hasher)}[{cls.limit()}]"
 
     @classmethod
-    @lru_cache(maxsize=None)
+    @cached_in_class
     def type_tree_shape(cls) -> Any:
         return hash_shape(cls._hasher, f"l{cls.limit()}")
 
@@ -448,7 +447,7 @@ class Bitvector(BitsView, FixedByteLengthViewHelper):
         return f"Bitvector{hash_keyword(cls._hasher)}[{cls.vector_length()}]"
 
     @classmethod
-    @lru_cache(maxsize=None)
+    @cached_in_class
     def type_tree_shape(cls) -> Any:
         return hash_shape(cls._hasher, f"v{cls.vector_length()}")
 

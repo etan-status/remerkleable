@@ -110,6 +110,21 @@ def hash_keyword(hasher: Hasher) -> str:
     return '' if hasher is Hasher.default else f"(hash={hasher!r})"
 
 
+def cached_in_class(method: Any) -> Any:
+    name = f"_{method.__name__}"
+
+    def cached(cls: Any) -> Any:
+        # getattr would find a base class's value, and an lru_cache would keep the class alive
+        try:
+            return cls.__dict__[name]
+        except KeyError:
+            pass
+        value = method(cls)
+        setattr(cls, name, value)
+        return value
+    return cached
+
+
 def hash_shape(hasher: Hasher, shape: Any) -> Any:
     # types are compatible only if they share the hash function
     return shape if hasher.merkle_hash is Hasher.default.merkle_hash else (id(hasher.merkle_hash), shape)
@@ -189,7 +204,6 @@ class View(Protocol, metaclass=ViewMeta):
         return ()  # basic types, and classes such as List before their brackets
 
     @classmethod
-    @lru_cache(maxsize=None)
     def type_tree_shape(cls) -> Any:
         raise NotImplementedError
 
