@@ -1,4 +1,4 @@
-from hashlib import sha3_256, sha512
+from hashlib import sha3_256
 from io import BytesIO
 from itertools import batched, permutations
 from random import Random
@@ -9,55 +9,34 @@ import pytest
 from remerkleable import test_impl
 from remerkleable.basic import boolean, uint8, uint16, uint32, uint64, uint128, uint256
 from remerkleable.bitfields import Bitlist, Bitvector
-from remerkleable.byte_arrays import ByteList, ByteVector, Bytes1, Bytes4, Bytes8, Bytes32, Bytes48, Bytes96, \
+from remerkleable.byte_arrays import ByteList, ByteVector, Bytes1, Bytes4, Bytes8, Bytes32, Bytes40, Bytes48, Bytes96, \
     hash_tree_root, root_type
 from remerkleable.complex import Container, List, MonoSubtreeView, Vector
 from remerkleable.core import BasicView, ObjType, View, assert_single_hash_func, same_hash_funcs
 from remerkleable.progressive import CompatibleUnion, ProgressiveBitlist, ProgressiveByteList, ProgressiveContainer, \
     ProgressiveList
-from remerkleable.settings import Root, ZERO_ROOT, hash_function, keccak256_hash, keccak256_merkle_hash, \
-    keccak256_zero_hashes, merkle_hash, sha256_hash, zero_hashes
+from remerkleable.settings import Root, ZERO_ROOT, keccak256_zero_hashes, zero_hashes, \
+    hash_function, keccak256_hash, keccak256_merkle_hash, merkle_hash, sha256_hash, shake256_320_hash
 from remerkleable.tree import Gindex, Hasher, Keccak256PairNode, Keccak256RootNode, Node, PairNode, RootNode, \
-    Sha256PairNode, Sha256RootNode, subtree_fill_to_contents, subtree_fill_to_depth, zero_node
+    Sha256PairNode, Sha256RootNode, Shake256_320PairNode, Shake256_320RootNode, \
+    subtree_fill_to_contents, subtree_fill_to_depth, zero_node
 from remerkleable.union import Union
 
 
-def wide_hash(data: bytes) -> bytes:
-    return sha512(data).digest()[:40]
-
-
-def wide_merkle_hash(left: Root, right: Root) -> Root:
-    assert len(left) == len(right) == 40
-    return Root(wide_hash(left + right))
-
-
-wide_zero_hashes: PyList[Root] = [Root(b'\x00' * 40)]
-for _ in range(64):
-    wide_zero_hashes.append(wide_merkle_hash(wide_zero_hashes[-1], wide_zero_hashes[-1]))
-
-
-class WidePairNode(PairNode):
-    __slots__ = ()
-
-
-class WideRootNode(RootNode):
-    __slots__ = ()
-
-
-WIDE = Hasher('wide', wide_hash, wide_merkle_hash, wide_zero_hashes, WidePairNode, WideRootNode)
-
-
 def test_hashers():
-    assert [repr(h) for h in (Hasher.default, Hasher.sha256, Hasher.keccak256)] == \
-        ['Hasher.default', 'Hasher.sha256', 'Hasher.keccak256']
+    assert [repr(h) for h in (Hasher.default, Hasher.sha256, Hasher.keccak256, Hasher.shake256_320)] == \
+        ['Hasher.default', 'Hasher.sha256', 'Hasher.keccak256', 'Hasher.shake256_320']
     assert (Hasher.default.pair_node, Hasher.default.root_node) == (PairNode, RootNode)
     assert (Hasher.sha256.pair_node, Hasher.sha256.root_node) == (Sha256PairNode, Sha256RootNode)
     assert (Hasher.keccak256.pair_node, Hasher.keccak256.root_node) == (Keccak256PairNode, Keccak256RootNode)
-    assert (Hasher.default.hash, Hasher.sha256.hash, Hasher.keccak256.hash) == (hash_function, sha256_hash, keccak256_hash)
+    assert (Hasher.shake256_320.pair_node, Hasher.shake256_320.root_node) == (Shake256_320PairNode, Shake256_320RootNode)
+    assert (Hasher.default.hash, Hasher.sha256.hash, Hasher.keccak256.hash, Hasher.shake256_320.hash) == \
+        (hash_function, sha256_hash, keccak256_hash, shake256_320_hash)
     assert Hasher.default.zero_hashes == Hasher.sha256.zero_hashes
-    assert [h.bytes_per_chunk for h in (Hasher.default, Hasher.sha256, Hasher.keccak256, WIDE)] == [32, 32, 32, 40]
+    assert [h.bytes_per_chunk for h in (Hasher.default, Hasher.sha256, Hasher.keccak256, Hasher.shake256_320)] == \
+        [32, 32, 32, 40]
     h = Hasher.keccak256
-    # SHA-256 and Keccak-256 of 64 zero bytes, the latter EIP-8526's test case
+    # SHA-256 and Keccak-256 of 64 zero bytes
     assert Hasher.sha256.zero_hashes[1].hex() == 'f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b'
     assert h.zero_hashes[1].hex() == 'ad3228b676f7d3cd4284a5443f17f1962b36e491b30a40b2405849e597ba5fb5'
     assert h.zero_hashes[2].hex() == 'b4c11951957c6f8f642c4af61cd6b24640fec6dc7fc607ee8206a99e92410d30'
@@ -67,7 +46,7 @@ def test_hashers():
         '346d8c96a2454213fcc0daff3c96ad0398148181b9fa6488f7ae2c0af5b20aa0'
     assert type(h.zero_node(3)) is Keccak256RootNode and h.zero_node(3).merkle_root() == h.zero_hashes[3]
     # called on 64 bytes, the same as `merkle_hash` of their two halves
-    for hasher in (Hasher.default, Hasher.sha256, h):
+    for hasher in (Hasher.default, Hasher.sha256, h, Hasher.shake256_320):
         assert hasher(a.root + b.root) == hasher.merkle_hash(a.root, b.root)
     # EIP-6493's test cases, of 64 and 65 bytes
     root, domain = b'\x11' * 32, bytes.fromhex('22334455' + '66' * 28)
@@ -102,12 +81,13 @@ def test_hashers_expand():
 
 
 def test_hashers_wide():
+    h = Hasher.shake256_320
     a, b = RootNode(Root(b'\x01' * 40)), RootNode(Root(b'\x02' * 40))
-    assert WIDE.pair_node(a, b).merkle_root() == WIDE.hash(b'\x01' * 40 + b'\x02' * 40)
-    assert WIDE.zero_node(1).merkle_root() == WIDE.hash(bytes(80))
+    assert h.pair_node(a, b).merkle_root() == h(b'\x01' * 40 + b'\x02' * 40)
+    assert h.zero_node(1).merkle_root() == h(bytes(80))
     # below a zero subtree, which expands with nodes of its size
-    written = WIDE.zero_node(2).setter(Gindex(5), expand=True)(b)
-    assert written.merkle_root() == WIDE.hash(WIDE.hash(bytes(40) + b'\x02' * 40) + WIDE.hash(bytes(80)))
+    written = h.zero_node(2).setter(Gindex(5), expand=True)(b)
+    assert written.merkle_root() == h(h(bytes(40) + b'\x02' * 40) + h(bytes(80)))
     assert written.getter(Gindex(4)).root == bytes(40)
 
 
@@ -151,7 +131,7 @@ COMPOSITES = (List, Vector, Bitlist, Bitvector, ByteList, ByteVector, Progressiv
 def test_hash_keyword():
     for composite in COMPOSITES:
         assert composite(hash=Hasher.default) is composite
-        for hasher in (Hasher.sha256, Hasher.keccak256):
+        for hasher in (Hasher.sha256, Hasher.keccak256, Hasher.shake256_320):
             bound = composite(hash=hasher)
             assert bound is composite(hash=hasher) and bound.__bases__ == (composite,) and bound._hasher is hasher
             assert repr(bound) == f"<class '{composite.__module__}.{composite.__name__}(hash={hasher!r})'>"
@@ -175,7 +155,7 @@ def test_hash_keyword():
              'CompatibleUnion({\n    1: uint8}, hash=Hasher.sha256)'),
     ):
         assert typ._hasher is hasher and typ.type_repr() == name
-    for alias in (Bytes1, Bytes4, Bytes8, Bytes32, Bytes48, Bytes96):
+    for alias in (Bytes1, Bytes4, Bytes8, Bytes32, Bytes40, Bytes48, Bytes96):
         n = alias.vector_length()
         for hasher in (Hasher.sha256, k):
             typ = alias(hash=hasher)
@@ -245,7 +225,7 @@ def with_hash(typ: Type[View], hasher: Hasher) -> Type[View]:
 
 
 ZEROS = {h: {root: depth for depth, root in enumerate(h.zero_hashes) if depth > 0}
-         for h in (Hasher.default, Hasher.sha256, Hasher.keccak256, WIDE)}
+         for h in (Hasher.default, Hasher.sha256, Hasher.keccak256, Hasher.shake256_320)}
 
 
 def built_by(node: Node, hasher: Hasher) -> bool:
@@ -349,21 +329,22 @@ def chunk(data: bytes) -> Root:
 
 
 def test_wide_leaves():
+    h = Hasher.shake256_320
     # the leaves of fields, options, lengths and selectors have the size of a chunk
-    class One(Container(hash=WIDE)):
+    class One(Container(hash=h)):
         x: uint16
 
-    class Two(Container(hash=WIDE)):
+    class Two(Container(hash=h)):
         x: uint8
         y: uint256
 
-    class Prog(ProgressiveContainer(active_fields=[1, 0, 1], hash=WIDE)):
+    class Prog(ProgressiveContainer(active_fields=[1, 0, 1], hash=h)):
         x: uint8
         y: uint256
 
-    h, z = WIDE.merkle_hash, WIDE.zero_hashes
-    types: PyList[Any] = [List(hash=WIDE)[One, 4], ProgressiveList(hash=WIDE)[One],
-                          Union(hash=WIDE)[None, uint16], CompatibleUnion({1: uint16}, hash=WIDE)]
+    z = h.zero_hashes
+    types: PyList[Any] = [List(hash=h)[One, 4], ProgressiveList(hash=h)[One],
+                          Union(hash=h)[None, uint16], CompatibleUnion({1: uint16}, hash=h)]
     lst, plist, union, cu = types
     big = int.from_bytes(b'\x06' * 32, 'little')
     first, five, six = chunk(b'\x01'), chunk(b'\x05'), chunk(b'\x06' * 32)
@@ -379,34 +360,34 @@ def test_wide_leaves():
         v.pop()
     for v, root in (
             (One(), z[0]), (One(x=5), five), (changed[0], five),
-            (Two(), z[1]), (Two(x=5, y=big), h(five, six)), (changed[1], h(five, six)),
-            (union(), h(z[0], z[0])), (union(selector=1), h(z[0], first)),
-            (union(selector=1, value=5), h(five, first)), (changed[2], h(five, first)),
-            (Union(hash=WIDE)[uint16, uint8](), h(z[0], z[0])),
-            (cu(selector=1), h(z[0], first)), (cu(selector=1, data=5), h(five, first)), (changed[3], h(five, first)),
-            (lst(), h(z[2], z[0])), (lst(One(x=5)), h(h(h(five, z[0]), z[1]), first)),
-            (changed[4], h(h(h(five, z[0]), z[1]), first)),
-            (plist(), h(z[0], z[0])), (plist(One(x=5)), h(h(five, z[0]), first)), (changed[5], h(h(five, z[0]), first)),
+            (Two(), z[1]), (Two(x=5, y=big), h(five + six)), (changed[1], h(five + six)),
+            (union(), h(z[0] + z[0])), (union(selector=1), h(z[0] + first)),
+            (union(selector=1, value=5), h(five + first)), (changed[2], h(five + first)),
+            (Union(hash=h)[uint16, uint8](), h(z[0] + z[0])),
+            (cu(selector=1), h(z[0] + first)), (cu(selector=1, data=5), h(five + first)), (changed[3], h(five + first)),
+            (lst(), h(z[2] + z[0])), (lst(One(x=5)), h(h(h(five + z[0]) + z[1]) + first)),
+            (changed[4], h(h(h(five + z[0]) + z[1]) + first)),
+            (plist(), h(z[0] + z[0])), (plist(One(x=5)), h(h(five + z[0]) + first)), (changed[5], h(h(five + z[0]) + first)),
     ):
-        assert v.hash_tree_root() == root and built_by(v.get_backing(), WIDE)
+        assert v.hash_tree_root() == root and built_by(v.get_backing(), h)
     for v in changed[4:]:
         v.pop()
-        assert v.hash_tree_root() == type(v)().hash_tree_root() and built_by(v.get_backing(), WIDE)
+        assert v.hash_tree_root() == type(v)().hash_tree_root() and built_by(v.get_backing(), h)
     assert union().value() is None
-    types = [ByteList(hash=WIDE)[8], Bitlist(hash=WIDE)[8], ProgressiveByteList(hash=WIDE), ProgressiveBitlist(hash=WIDE)]
+    types = [ByteList(hash=h)[8], Bitlist(hash=h)[8], ProgressiveByteList(hash=h), ProgressiveBitlist(hash=h)]
     for typ in types:
-        assert typ().hash_tree_root() == h(z[0], z[0]) and built_by(typ.default_node(), WIDE)
+        assert typ().hash_tree_root() == h(z[0] + z[0]) and built_by(typ.default_node(), h)
 
     v = Prog(x=5, y=big)
-    for contents, root in ((v.get_backing().get_left(), h(five, h(h(h(z[0], six), z[1]), z[0]))),
-                           (Prog.default_node().get_left(), h(z[0], h(z[2], z[0])))):
-        assert contents.merkle_root() == root and built_by(contents, WIDE)
+    for contents, root in ((v.get_backing().get_left(), h(five + h(h(h(z[0] + six) + z[1]) + z[0]))),
+                           (Prog.default_node().get_left(), h(z[0] + h(z[2] + z[0])))):
+        assert contents.merkle_root() == root and built_by(contents, h)
     v.x = 6
     assert v.get_backing().get_left().get_left().root == chunk(b'\x06')
 
 
 def test_wide_packing():
-    h = WIDE.merkle_hash
+    h = Hasher.shake256_320
     # whole values only: two of 16 bytes, one of 32 bytes
     for typ, per_chunk in ((uint8, 40), (uint16, 20), (uint32, 10), (uint64, 5), (uint128, 2), (uint256, 1)):
         limit = 4 * per_chunk
@@ -414,13 +395,13 @@ def test_wide_packing():
         data = [x.encode_bytes() for x in elems]
         chunks = [chunk(b''.join(data[i:i + per_chunk])) for i in range(0, len(elems), per_chunk)]
         length = chunk(bytes([len(elems)]))
-        types: PyList[Any] = [List(hash=WIDE)[typ, limit], ProgressiveList(hash=WIDE)[typ], Vector(hash=WIDE)[typ, len(elems)],
-                              List(hash=WIDE)[typ, limit + 1], Vector(hash=WIDE)[typ, limit + 1]]
+        types: PyList[Any] = [List(hash=h)[typ, limit], ProgressiveList(hash=h)[typ], Vector(hash=h)[typ, len(elems)],
+                              List(hash=h)[typ, limit + 1], Vector(hash=h)[typ, limit + 1]]
         lst, plist, vec, longer_lst, longer_vec = types
         assert lst.contents_depth() == vec.tree_depth() == 2
         assert longer_lst.contents_depth() == longer_vec.tree_depth() == 3
-        for t, root in ((lst, h(merkleize(chunks, WIDE), length)), (vec, merkleize(chunks, WIDE)),
-                        (plist, h(merkleize_progressive(chunks, WIDE), length))):
+        for t, root in ((lst, h(merkleize(chunks, h) + length)), (vec, merkleize(chunks, h)),
+                        (plist, h(merkleize_progressive(chunks, h) + length))):
             assigned = t() if t is vec else t(elems[::-1])
             for i, x in enumerate(elems):
                 assigned[i] = x
@@ -433,7 +414,7 @@ def test_wide_packing():
                     popped.pop()
                 values += [appended, popped]
             for v in values:
-                assert v.hash_tree_root() == root and built_by(v.get_backing(), WIDE)
+                assert v.hash_tree_root() == root and built_by(v.get_backing(), h)
                 assert list(v) == list(v.readonly_iter()) == elems and v.encode_bytes() == b''.join(data)
         for i in range(len(elems)):
             for t, first in ((lst, 8), (vec, 4)):
@@ -442,44 +423,46 @@ def test_wide_packing():
             v = t(elems)
             for n in range(len(elems) - 1, -1, -1):
                 v.pop()
-                assert v.hash_tree_root() == t(elems[:n]).hash_tree_root() and built_by(v.get_backing(), WIDE)
+                assert v.hash_tree_root() == t(elems[:n]).hash_tree_root() and built_by(v.get_backing(), h)
 
 
 def test_wide_bytes():
-    h, z = WIDE.merkle_hash, WIDE.zero_hashes
+    h = Hasher.shake256_320
+    z = h.zero_hashes
     for n in (1, 31, 32, 33, 39, 40, 41, 80, 81, 200, 201):
         data = bytes(range(1, n + 1))
         chunks = [chunk(data[i:i + 40]) for i in range(0, n, 40)]
         length = chunk(bytes([n]))
-        cases: PyList[tuple[Any, Root]] = [
-            (ByteVector(hash=WIDE)[n], merkleize(chunks, WIDE)),
-            (ByteList(hash=WIDE)[n], h(merkleize(chunks, WIDE), length)),
-            (ByteList(hash=WIDE)[16 * 40], h(merkleize(chunks + [z[0]] * (16 - len(chunks)), WIDE), length)),
-            (ProgressiveByteList(hash=WIDE), h(merkleize_progressive(chunks, WIDE), length))]
+        cases: PyList[tuple[Any, bytes]] = [
+            (ByteVector(hash=h)[n], merkleize(chunks, h)),
+            (ByteList(hash=h)[n], h(merkleize(chunks, h) + length)),
+            (ByteList(hash=h)[16 * 40], h(merkleize(chunks + [z[0]] * (16 - len(chunks)), h) + length)),
+            (ProgressiveByteList(hash=h), h(merkleize_progressive(chunks, h) + length))]
         for typ, root in cases:
             v = typ(data)
-            assert v.hash_tree_root() == root and built_by(v.get_backing(), WIDE)
+            assert v.hash_tree_root() == root and built_by(v.get_backing(), h)
             assert typ.view_from_backing(v.get_backing()).encode_bytes() == data
             for i in range(n):
                 assert v.get_backing().getter((typ / i).gindex()).root == chunks[i // 40]
             default = typ.default_node()
-            assert default.merkle_root() == typ().hash_tree_root() and built_by(default, WIDE)
+            assert default.merkle_root() == typ().hash_tree_root() and built_by(default, h)
 
 
 def test_wide_bits():
-    h, z = WIDE.merkle_hash, WIDE.zero_hashes
+    h = Hasher.shake256_320
+    z = h.zero_hashes
     for n in (1, 7, 8, 255, 256, 257, 319, 320, 321, 639, 640, 641, 1600, 1601):
         bits = [i % 3 == 0 or i == n - 1 for i in range(n)]
         number = sum(1 << i for i, bit in enumerate(bits) if bit)
         data, delimited = number.to_bytes((n + 7) // 8, 'little'), (number + (1 << n)).to_bytes(n // 8 + 1, 'little')
         chunks = [chunk(data[i:i + 40]) for i in range(0, len(data), 40)]
         length = chunk(n.to_bytes(2, 'little'))
-        vec: Any = Bitvector(hash=WIDE)[n]
-        cases: PyList[tuple[Any, Root, bytes]] = [
-            (vec, merkleize(chunks, WIDE), data),
-            (Bitlist(hash=WIDE)[n], h(merkleize(chunks, WIDE), length), delimited),
-            (Bitlist(hash=WIDE)[16 * 320], h(merkleize(chunks + [z[0]] * (16 - len(chunks)), WIDE), length), delimited),
-            (ProgressiveBitlist(hash=WIDE), h(merkleize_progressive(chunks, WIDE), length), delimited)]
+        vec: Any = Bitvector(hash=h)[n]
+        cases: PyList[tuple[Any, bytes, bytes]] = [
+            (vec, merkleize(chunks, h), data),
+            (Bitlist(hash=h)[n], h(merkleize(chunks, h) + length), delimited),
+            (Bitlist(hash=h)[16 * 320], h(merkleize(chunks + [z[0]] * (16 - len(chunks)), h) + length), delimited),
+            (ProgressiveBitlist(hash=h), h(merkleize_progressive(chunks, h) + length), delimited)]
         for typ, root, serialized in cases:
             assigned = typ() if typ is vec else typ([not bit for bit in bits])
             for i, bit in enumerate(bits):
@@ -494,20 +477,20 @@ def test_wide_bits():
                     popped.pop()
                     if i % 80 in {0, 79}:
                         assert popped.hash_tree_root() == typ(bits[:i]).hash_tree_root()
-                        assert built_by(popped.get_backing(), WIDE)
+                        assert built_by(popped.get_backing(), h)
             for v in values:
-                assert v.hash_tree_root() == root and built_by(v.get_backing(), WIDE)
+                assert v.hash_tree_root() == root and built_by(v.get_backing(), h)
                 assert list(v) == [v[i] for i in range(n)] == bits and v.encode_bytes() == serialized
             for i in range(len(chunks)):
                 assert values[0].get_backing().getter(typ.chunk_to_gindex(i)).root == chunks[i]
         for typ, _, _ in cases[:3]:  # a progressive bitlist has no paths by index
             for i in range(n):
                 assert (typ / i).gindex() == typ.chunk_to_gindex(i // 320)
-        assert vec.default_node().merkle_root() == z[vec.tree_depth()] and built_by(vec.default_node(), WIDE)
+        assert vec.default_node().merkle_root() == z[vec.tree_depth()] and built_by(vec.default_node(), h)
 
 
 def test_wide_active_fields():
-    for hasher, limit in ((Hasher.default, 256), (Hasher.keccak256, 256), (WIDE, 320)):
+    for hasher, limit in ((Hasher.default, 256), (Hasher.keccak256, 256), (Hasher.shake256_320, 320)):
         size = hasher.bytes_per_chunk
         one, last_bit = Root(b'\x01'.ljust(size, b'\x00')), Root(b'\x80'.rjust(size, b'\x00'))
         at_limit: Any = [0] * (limit - 1) + [1]
@@ -621,22 +604,23 @@ def test_hash_shapes():
 def test_hash_tree_root():
     k = Hasher.keccak256
     for hasher, name in ((Hasher.default, 'ByteVector[32]'), (Hasher.sha256, 'ByteVector(hash=Hasher.sha256)[32]'),
-                         (k, 'ByteVector(hash=Hasher.keccak256)[32]'), (WIDE, 'ByteVector(hash=Hasher.wide)[40]')):
+                         (k, 'ByteVector(hash=Hasher.keccak256)[32]'),
+                         (Hasher.shake256_320, 'ByteVector(hash=Hasher.shake256_320)[40]')):
         assert root_type(hasher) is root_type(hasher) and root_type(hasher).type_repr() == name
 
     # a basic value takes the chunk size of the hasher that is named
     for v in (boolean(True), uint8(1), uint64(1), uint256(1)):
         for root, hasher, size in ((hash_tree_root(v), Hasher.default, 32), (hash_tree_root(v, hash=k), k, 32),
-                                   (hash_tree_root(v, hash=WIDE), WIDE, 40)):
+                                   (hash_tree_root(v, hash=Hasher.shake256_320), Hasher.shake256_320, 40)):
             assert root == b'\x01' + bytes(size - 1) and type(root) is root_type(hasher)
 
     # a composite value has the hasher of its type, and naming another hash function is an error
     for typ in (Single, Bytes1, List[uint64, 4], Union[None, uint8]):
-        for hasher in (Hasher.default, Hasher.sha256, k, WIDE):
+        for hasher in (Hasher.default, Hasher.sha256, k, Hasher.shake256_320):
             hashed = with_hash(typ, hasher).default(None)
             assert type(hash_tree_root(hashed)) is type(hash_tree_root(hashed, hash=hasher)) is root_type(hasher)
             assert hash_tree_root(hashed) == hash_tree_root(hashed, hash=hasher) == hashed.hash_tree_root()
-            for other in (h for h in (Hasher.default, k, WIDE) if h.merkle_hash is not hasher.merkle_hash):
+            for other in (h for h in (Hasher.default, k, Hasher.shake256_320) if h.merkle_hash is not hasher.merkle_hash):
                 with pytest.raises(TypeError) as e:
                     _ = hash_tree_root(hashed, hash=other)
                 assert str(e.value) == f'{type(hashed).__name__} is Merkleized with {hasher!r}, not {other!r}'
@@ -646,7 +630,7 @@ def test_hash_tree_root():
 @pytest.mark.parametrize("name, typ, value, serialized, root, obj", test_impl.test_data)
 def test_impl_rows_hashed(name: str, typ: Type[View], value: View, serialized: str, root: str, obj: ObjType):
     assert spec_root(value, Hasher.default).hex() == root
-    for hasher in (Hasher.sha256, Hasher.keccak256, WIDE):
+    for hasher in (Hasher.sha256, Hasher.keccak256, Hasher.shake256_320):
         if (hashed := with_hash(typ, hasher)) is typ:  # basic types take no keyword
             continue
         expected = spec_root(value, hasher)
@@ -663,7 +647,7 @@ def test_impl_rows_hashed(name: str, typ: Type[View], value: View, serialized: s
             assert default.merkle_root() == spec_root(typ.default(None), hasher) and built_by(default, hasher)
     # coerced to and from Keccak-256 and another chunk size
     data = bytes.fromhex(serialized)
-    for one, other in permutations((typ, with_hash(typ, Hasher.keccak256), with_hash(typ, WIDE)), 2):
+    for one, other in permutations((typ, with_hash(typ, Hasher.keccak256), with_hash(typ, Hasher.shake256_320)), 2):
         assert same_nodes(other.coerce_view(one.decode_bytes(data)).get_backing(), other.decode_bytes(data).get_backing())
         if not issubclass(typ, CompatibleUnion):
             assert same_nodes(other.coerce_view(one.default(None)).get_backing(), other.default_node())
@@ -679,7 +663,7 @@ def test_impl_rows_hashed(name: str, typ: Type[View], value: View, serialized: s
 ])
 def test_hashed_sequences(typ: Type[View], element: Callable[[Type[View], int], Any], steps: int):
     limit = typ.limit() if issubclass(typ, (List, Bitlist)) else steps  # progressive lists have none
-    for hasher in (Hasher.sha256, Hasher.keccak256, WIDE):
+    for hasher in (Hasher.sha256, Hasher.keccak256, Hasher.shake256_320):
         rng = Random(0)
         values = (typ(), with_hash(typ, hasher)())
         for _ in range(steps):
@@ -775,7 +759,7 @@ def test_wide_coercion():
 
     data = Chunks(bits=[True] * 300, data=b'\x05' * 35, ints=range(20), bit_vector=[True] * 640,
                   byte_vector=b'\x06' * 80, int_vector=range(40)).encode_bytes()
-    for h1, h2 in permutations((Hasher.default, Hasher.keccak256, WIDE), 2):
+    for h1, h2 in permutations((Hasher.default, Hasher.keccak256, Hasher.shake256_320), 2):
         one, other = with_hash(Chunks, h1), with_hash(Chunks, h2)
         v = other.coerce_view(one.decode_bytes(data))
         assert same_nodes(v.get_backing(), other.decode_bytes(data).get_backing())
@@ -828,3 +812,57 @@ def test_hashed_zero_chunks():
     c.change(1, uint64(6))
     u.change(1, uint64(6))
     assert type(built) is type(c.get_backing()) is type(u.get_backing()) is k.pair_node
+
+
+def test_eip_8526_vectors():
+    h = Hasher.shake256_320
+    # the EIP's Test Cases
+    A: Any = Vector(hash=h)[uint64, 6]
+    B: Any = Vector(hash=h)[uint128, 5]
+    C: Any = Bitvector(hash=h)[577]
+    D: Any = List(hash=h)[ByteVector(hash=h)[80], 4]
+
+    class E(Container(hash=h)):
+        x: uint64
+
+    F: Any = List(hash=h)[uint64, 9]
+    G: Any = Vector(hash=h)[uint256, 3]
+    H: Any = Bitlist(hash=h)[577]
+    I: Any = ProgressiveList(hash=h)[uint256]  # noqa: E741
+    J: Any = ProgressiveBitlist(hash=h)
+
+    class Square(ProgressiveContainer(active_fields=[1, 0, 1], hash=h)):
+        side: uint16
+        color: uint8
+
+    class Circle(ProgressiveContainer(active_fields=[0, 1, 1], hash=h)):
+        radius: uint16
+        color: uint8
+
+    K: Any = Union(hash=h)[None, uint64]
+    L: Any = CompatibleUnion({1: Square, 2: Circle}, hash=h)
+
+    bits = [k in [0, 256, 320] for k in range(577)]
+    square = Square(side=1, color=2)
+    for value, root in (
+            (A([1, 2, 3, 4, 5, 6]), 'e0ba061b2cfabf115e5dc6385ef6cb07a720bc9fd7392b7f27788183dacbd49b9ea9457368fe3adf'),
+            (B([1, 2, 3, 4, 5]), '4b8d49e8c364fec34f884a018c1886fe97eaac0fb68f4c50df9c88c82d17dfb12c08c90ec5841ebd'),
+            (C(bits), '1c5d47c0c5c84cad68e87016f81762da0cac30c9ef32c2f968a4a80ec5719f880596214245d5c919'),
+            (D([]), '5aa47a6cc1181945fb9ccec08782030cbd1d85469edb636cd2bbe12228769246ad827dd3bf024749'),
+            (D([bytes(range(80))]), 'e469c66c2c0dcc9cc80c6b9a93db9e4c2282ff2fb3d6a34b9a33a2c96ca2173bff0fbfadeb8b788f'),
+            (E(x=1), '01000000000000000000000000000000000000000000000000000000000000000000000000000000'),
+            (F([1, 2, 3, 4, 5, 6]), '3d39c44e3a67974c80711572ac457d9f7d532265ab549436105113033d541d9bf76a1c3f66360930'),
+            (G([1, 2, 3]), 'b9de43be23ea0b4056026192fd00b00f2399193bcbf9c72c2aec006b80cbf7a266015fbb2c74182f'),
+            (H([]), '95f95044f85bd866b2acad61852750b5bfe39fc298cc9367189df221e54a13b72ee52b412c4003c3'),
+            (H(bits), '840c79dc9ee4c2a963c24fe0df9959599487d60d8a4f8c6534d5bef8cf0401650438609c60d67460'),
+            (I([]), 'e23705e003f45d695b63c3e87ab8fdc8226b493e61c42df923cc0f03b553aaafeb3e73f6eebbc399'),
+            (I([1, 2, 3, 4, 5, 6]), '5059cc77c3f7eeb15ee0a4233082ebafdfda9cf3415f135e7ed6007c21afe21367ca7dc7219fd112'),
+            (J([]), 'e23705e003f45d695b63c3e87ab8fdc8226b493e61c42df923cc0f03b553aaafeb3e73f6eebbc399'),
+            (J(bits[:321]), '108b35c628beb68e3fc0f712c86a03cf654800bec2087ac7fcbd747fc79df2e110886cf01ae91cca'),
+            (square, 'cdc2e51953ba909eea00328a4d870707b5c3407ed33dd0a58759d0a406661e5379b4738d67c44ed4'),
+            (K(selector=0, value=None), 'e23705e003f45d695b63c3e87ab8fdc8226b493e61c42df923cc0f03b553aaafeb3e73f6eebbc399'),
+            (K(selector=1, value=uint64(1)),
+             'b516c8f362fc2f816a36b40a83184f675ae33b261f60199c5a04fac7a85b858be6f45d22bfbb4b69'),
+            (L(selector=1, data=square), '3fd5b3d00199ccfb8dfbc4ab62cbf3e02dc57259676372adec3b43e2c007d1cce903d5ab95bb688c'),
+    ):
+        assert hash_tree_root(value).hex() == root
