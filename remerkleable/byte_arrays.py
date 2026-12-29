@@ -176,9 +176,10 @@ Bytes1 = ByteVector[1]  # type: ignore
 Bytes4 = ByteVector[4]  # type: ignore
 Bytes8 = ByteVector[8]  # type: ignore
 Bytes32 = ByteVector[32]  # type: ignore
+Bytes40 = ByteVector[40]  # type: ignore
 Bytes48 = ByteVector[48]  # type: ignore
 Bytes96 = ByteVector[96]  # type: ignore
-_aliases = (Bytes1, Bytes4, Bytes8, Bytes32, Bytes48, Bytes96)
+_aliases = (Bytes1, Bytes4, Bytes8, Bytes32, Bytes40, Bytes48, Bytes96)
 
 
 BL = TypeVar('BL', bound="ByteList")

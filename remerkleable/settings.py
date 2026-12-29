@@ -1,5 +1,5 @@
 from typing import Literal, Union as PyUnion, NewType, Callable, List as PyList
-from hashlib import new as _new, sha256
+from hashlib import new as _new, sha256, shake_256
 
 # To override the endianness
 ENDIANNESS: PyUnion[Literal['little'], Literal['big']] = 'little'
@@ -43,6 +43,19 @@ def keccak256_merkle_hash(left: Root, right: Root) -> Root:
 keccak256_zero_hashes: PyList[Root] = [ZERO_ROOT]
 for _ in range(255):
     keccak256_zero_hashes.append(keccak256_merkle_hash(keccak256_zero_hashes[-1], keccak256_zero_hashes[-1]))
+
+
+def shake256_320_hash(data: bytes) -> bytes:
+    return shake_256(data).digest(40)
+
+
+def shake256_320_merkle_hash(left: Root, right: Root) -> Root:
+    return Root(shake_256(left + right).digest(40))
+
+
+shake256_320_zero_hashes: PyList[Root] = [Root(b'\x00' * 40)]
+for _ in range(255):
+    shake256_320_zero_hashes.append(shake256_320_merkle_hash(shake256_320_zero_hashes[-1], shake256_320_zero_hashes[-1]))
 
 
 # To override the hash function of `Hasher.default` on bytes
