@@ -12,7 +12,7 @@ from remerkleable.bitfields import Bitlist, Bitvector
 from remerkleable.byte_arrays import ByteList, ByteVector, Bytes1, Bytes4, Bytes8, Bytes32, Bytes40, Bytes48, Bytes96, \
     hash_tree_root, root_type
 from remerkleable.complex import Container, List, MonoSubtreeView, Vector
-from remerkleable.core import BasicView, ObjType, View, assert_single_hash_func, same_tree_layout
+from remerkleable.core import BasicView, ObjType, Path, View, assert_single_hash_func, same_tree_layout
 from remerkleable.progressive import CompatibleUnion, ProgressiveBitlist, ProgressiveByteList, ProgressiveContainer, \
     ProgressiveList
 from remerkleable.settings import Root, ZERO_ROOT, shake256_320_zero_hashes, zero_hashes, \
@@ -501,7 +501,7 @@ def test_wide_bits():
                 assert list(v) == [v[i] for i in range(n)] == bits and v.encode_bytes() == serialized
             for i in range(len(chunks)):
                 assert values[0].get_backing().getter(typ.chunk_to_gindex(i)).root == chunks[i]
-        for typ, _, _ in cases[:3]:  # a progressive bitlist has no paths by index
+        for typ, _, _ in cases:
             for i in range(n):
                 assert (typ / i).gindex() == typ.chunk_to_gindex(i // 320)
         assert vec.default_node().merkle_root() == z[vec.tree_depth()] and built_by(vec.default_node(), h)
@@ -640,6 +640,28 @@ def test_hash_tree_root():
                     _ = hash_tree_root(hashed, hash=other)
                 assert str(e.value) == f'{type(hashed).__name__} is Merkleized with {hasher!r}, not {other!r}'
         assert type(hash_tree_root(typ.default(None), hash=Hasher.sha256)) is root_type(Hasher.default)  # same function
+
+
+def test_path_hashers():
+    class Frame(ProgressiveContainer(active_fields=[0, 1])):
+        bits: ProgressiveBitlist
+
+    for h in (Hasher.default, Hasher.shake256_320, SHA3_256):
+        frames: Any = with_hash(List[Frame, 4], h)
+        assert Path(frames).hashers() == []
+        assert (frames / 3).hashers() == [h, h, h]
+
+        frame = frames.element_cls()(bits=[True] * 700)
+        tree = frames(frame, frame, frame, frame).get_backing()
+        path = frames / 3 / 'bits' / 699
+        gindex = path.gindex()
+        node = tree.getter(gindex).merkle_root()
+        for hasher in reversed(path.hashers()):
+            sibling = tree.getter(Gindex(gindex ^ 1)).merkle_root()
+            node = hasher.merkle_hash(sibling, node) if gindex & 1 else hasher.merkle_hash(node, sibling)
+            gindex = Gindex(gindex >> 1)
+        assert gindex == 1
+        assert node == tree.merkle_root()
 
 
 @pytest.mark.parametrize("name, typ, value, serialized, root, obj", test_impl.test_data)

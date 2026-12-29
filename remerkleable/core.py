@@ -80,6 +80,10 @@ class Path:
                 view_end = view_end.navigate_view(step)
         return concat_gindices(step_gindices)
 
+    def hashers(self) -> PyList[Hasher]:
+        # types do not mix hash functions
+        return [self.anchor._hasher] * (self.gindex().bit_length() - 1)  # type: ignore
+
     def navigate_type(self) -> Type["View"]:
         return self.anchor if len(self.path) == 0 else self.path[-1][1]
 
