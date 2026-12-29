@@ -1,4 +1,3 @@
-from functools import lru_cache
 from typing import Any, TypeVar, Type
 from remerkleable.core import BasicView, View, ObjType, ObjParseException
 from remerkleable.settings import ENDIANNESS
@@ -74,7 +73,6 @@ class boolean(int, BasicView):
         return "boolean"
 
     @classmethod
-    @lru_cache(maxsize=None)
     def type_tree_shape(cls) -> Any:
         return 1
 
@@ -244,7 +242,6 @@ class uint(int, BasicView):
         return f"uint{cls.type_byte_length()*8}"
 
     @classmethod
-    @lru_cache(maxsize=None)
     def type_tree_shape(cls) -> Any:
         return cls.type_byte_length()*8
 

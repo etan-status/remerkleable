@@ -15,7 +15,8 @@ from remerkleable.bitfields import BitsView, Bitvector, append_bit, deserialize_
 from remerkleable.byte_arrays import RawBytesView
 from remerkleable.core import BackedView, BasicView, ChildTypes, FixedByteLengthViewHelper, ObjParseException, ObjType, \
     View, ViewHook, ViewMeta, OFFSET_BYTE_LENGTH, \
-    chunk_to_int, hash_composite, hash_keyword, hash_shape, pack_bits_to_chunks, pack_bytes_to_chunks, same_hash_funcs
+    cached_in_class, chunk_to_int, hash_composite, hash_keyword, hash_shape, pack_bits_to_chunks, pack_bytes_to_chunks, \
+    same_hash_funcs
 from remerkleable.complex import Container, Fields, MonoSubtreeView, \
     append_view, create_readonly_iter, get_field_val_repr, pop_and_summarize
 from remerkleable.readonly_iters import BitfieldIter, NodeIter
@@ -252,7 +253,7 @@ class ProgressiveList(MonoSubtreeView):
         return f'ProgressiveList{hash_keyword(cls._hasher)}[{cls.element_cls().__name__}]'
 
     @classmethod
-    @lru_cache(maxsize=None)
+    @cached_in_class
     def type_tree_shape(cls) -> Any:
         return hash_shape(cls._hasher, ('l', cls.element_cls().type_tree_shape()))
 
@@ -325,7 +326,7 @@ class ProgressiveByteList(RawBytesView, FixedByteLengthViewHelper, View):
         return f"ProgressiveByteList{hash_keyword(cls._hasher)}"
 
     @classmethod
-    @lru_cache(maxsize=None)
+    @cached_in_class
     def type_tree_shape(cls) -> Any:
         return hash_shape(cls._hasher, ('l', byte.type_tree_shape()))
 
@@ -452,7 +453,7 @@ class ProgressiveBitlist(BitsView):
         return f'ProgressiveBitlist{hash_keyword(cls._hasher)}'
 
     @classmethod
-    @lru_cache(maxsize=None)
+    @cached_in_class
     def type_tree_shape(cls) -> Any:
         return hash_shape(cls._hasher, 'l')
 
@@ -760,7 +761,7 @@ class ProgressiveContainer(Container):
             f'    {fkey}: {ftype}' for fkey, ftype in cls.fields().items())
 
     @classmethod
-    @lru_cache(maxsize=None)
+    @cached_in_class
     def type_tree_shape(cls) -> Any:
         return hash_shape(cls._hasher, tuple(
             (cls._field_indices[fkey], fkey, ftype.type_tree_shape()) for fkey, ftype in cls.fields().items()))
@@ -974,7 +975,7 @@ class CompatibleUnion(BackedView):
         ) + '}' + keyword + ')'
 
     @classmethod
-    @lru_cache(maxsize=None)
+    @cached_in_class
     def type_tree_shape(cls) -> Any:
         return hash_shape(cls._hasher, (
             'u', merge_shapes(frozenset({option.type_tree_shape() for option in cls.options().values()}))))

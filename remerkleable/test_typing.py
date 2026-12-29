@@ -2,8 +2,10 @@
 
 import pytest  # type: ignore
 
+from gc import collect
 from typing import Any, Dict, Type
 from random import Random
+from weakref import ref
 
 from remerkleable.complex import Container, Vector, List
 from remerkleable.basic import boolean, bit, uint, byte, uint8, uint16, uint32, uint64, uint128, uint256, \
@@ -709,6 +711,21 @@ def test_container_inheritance():
     efcb = ExtendedFancyChocoBar(a=0xaabbccdd11223344, b=0x55667788, c=0xaf,
                                  aa=0x0102030405060708a1a2a3a4a5a6a7a8, more=0xe1e2)
     assert efcb.encode_bytes().hex() == "44332211ddccbbaa88776655afa8a7a6a5a4a3a2a10807060504030201e2e1"
+
+
+def test_type_tree_shape_cached():
+    class Small(Container):
+        a: uint8
+
+    class Large(Small):
+        b: uint16
+
+    assert Small.type_tree_shape() == (('a', 8),)
+    assert Large.type_tree_shape() == (('a', 8), ('b', 16))
+    large = ref(Large)
+    del Large
+    _ = collect()
+    assert large() is None
 
 
 def test_compatible_union():

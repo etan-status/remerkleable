@@ -1,9 +1,8 @@
 from typing import Sequence, Any, BinaryIO, Optional, TypeVar, Type, Union as PyUnion
-from functools import lru_cache
 from textwrap import indent
 import io
 from remerkleable.core import BackedView, ChildTypes, ObjType, View, ViewHook, \
-    chunk_to_int, hash_composite, hash_keyword, hash_shape
+    cached_in_class, chunk_to_int, hash_composite, hash_keyword, hash_shape
 from remerkleable.basic import uint256
 from remerkleable.tree import Gindex, Node, RootNode
 from remerkleable.tree import LEFT_GINDEX, RIGHT_GINDEX
@@ -202,7 +201,7 @@ class Union(BackedView):
         return LEFT_GINDEX
 
     @classmethod
-    @lru_cache(maxsize=None)
+    @cached_in_class
     def type_tree_shape(cls) -> Any:
         shape = f"u{tuple(0 if option is None else option.type_tree_shape() for option in cls.options())}"
         return hash_shape(cls._hasher, shape)

@@ -1,4 +1,3 @@
-from functools import lru_cache
 from typing import Any, BinaryIO, Dict, Iterator, List as PyList, NamedTuple, Optional, Type, TypeVar, cast
 from types import GeneratorType
 from textwrap import indent
@@ -6,7 +5,7 @@ from collections.abc import Sequence as ColSequence
 from itertools import chain
 import io
 from remerkleable.core import BasicView, ChildTypes, ObjParseException, ObjType, View, ViewHook, OFFSET_BYTE_LENGTH, \
-    chunk_to_int, hash_composite, hash_keyword, hash_shape, same_hash_funcs
+    cached_in_class, chunk_to_int, hash_composite, hash_keyword, hash_shape, same_hash_funcs
 from remerkleable.basic import uint256, uint8, uint32
 from remerkleable.tree import Gindex, Hasher, NavigationError, Node, RootNode, RIGHT_GINDEX, \
     get_depth, subtree_fill_to_contents, subtree_fill_to_length, to_gindex
@@ -474,7 +473,7 @@ class List(MonoSubtreeView):
         return f"List{hash_keyword(cls._hasher)}[{cls.element_cls().__name__}, {cls.limit()}]"
 
     @classmethod
-    @lru_cache(maxsize=None)
+    @cached_in_class
     def type_tree_shape(cls) -> Any:
         return hash_shape(cls._hasher, (f"l{cls.limit()}", cls.element_cls().type_tree_shape()))
 
@@ -676,7 +675,7 @@ class Vector(MonoSubtreeView):
         return f"Vector{hash_keyword(cls._hasher)}[{cls.element_cls().__name__}, {cls.vector_length()}]"
 
     @classmethod
-    @lru_cache(maxsize=None)
+    @cached_in_class
     def type_tree_shape(cls) -> Any:
         return hash_shape(cls._hasher, (f"v{cls.vector_length()}", cls.element_cls().type_tree_shape()))
 
@@ -936,7 +935,7 @@ class Container(_ContainerBase):
             ('    ' + fkey + ': ' + ftype.__name__) for fkey, ftype in cls.fields().items())
 
     @classmethod
-    @lru_cache(maxsize=None)
+    @cached_in_class
     def type_tree_shape(cls) -> Any:
         return hash_shape(cls._hasher, tuple((fkey, ftype.type_tree_shape()) for fkey, ftype in cls.fields().items()))
 

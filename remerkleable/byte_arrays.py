@@ -4,7 +4,8 @@ from types import GeneratorType
 from remerkleable.tree import Gindex, Hasher, Node, Root, RootNode, RIGHT_GINDEX, \
     get_depth, subtree_fill_to_contents, subtree_fill_to_length, to_gindex
 from remerkleable.core import FixedByteLengthViewHelper, ObjParseException, ObjType, View, ViewHook, \
-    assert_single_hash_func, chunk_to_int, hash_composite, hash_keyword, hash_shape, pack_bytes_to_chunks
+    assert_single_hash_func, cached_in_class, chunk_to_int, hash_composite, hash_keyword, hash_shape, \
+    pack_bytes_to_chunks
 from remerkleable.basic import byte, uint256
 
 
@@ -128,7 +129,7 @@ class ByteVector(RawBytesView, FixedByteLengthViewHelper, View):
         return f"ByteVector{hash_keyword(cls._hasher)}[{cls.vector_length()}]"
 
     @classmethod
-    @lru_cache(maxsize=None)
+    @cached_in_class
     def type_tree_shape(cls) -> Any:
         return hash_shape(cls._hasher, (f"v{cls.vector_length()}", byte.type_tree_shape()))
 
@@ -230,7 +231,7 @@ class ByteList(RawBytesView, FixedByteLengthViewHelper, View):
         return f"ByteList{hash_keyword(cls._hasher)}[{cls.limit()}]"
 
     @classmethod
-    @lru_cache(maxsize=None)
+    @cached_in_class
     def type_tree_shape(cls) -> Any:
         return hash_shape(cls._hasher, (f"l{cls.limit()}", byte.type_tree_shape()))
 
