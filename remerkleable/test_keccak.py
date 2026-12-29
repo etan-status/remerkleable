@@ -48,11 +48,11 @@ def test_hashers():
     # called on 64 bytes, the same as `merkle_hash` of their two halves
     for hasher in (Hasher.default, Hasher.sha256, h, Hasher.shake256_320):
         assert hasher(a.root + b.root) == hasher.merkle_hash(a.root, b.root)
-    # EIP-6493's test cases, of 64 and 65 bytes
+    # on 64 and 65 bytes
     root, domain = b'\x11' * 32, bytes.fromhex('22334455' + '66' * 28)
     assert Hasher.sha256(root + domain).hex() == '0a625b7d56df9fa3a06ed2588119f685dbedb9668b824f474913731107022ee0'
     assert h(b'\x81' + root + domain).hex() == '2ab8c4474285a439223e291b3a078e6b72bff18c0e25907f43579f5eb402617e'
-    # and of other lengths, also past a Keccak-256 block of 136 bytes
+    # and on other lengths, also past a Keccak-256 block of 136 bytes
     assert Hasher.sha256(b'\x81' + root + domain).hex() == 'fe977e7a7a8e72fb16d9ea8eb6061b922fbcd75fc43c7cb4da73d96c274bb3cd'
     assert h(root * 5).hex() == '6304d8fb65347b0d22a0e3830903ca6b9969a6f1914c27eccb5e303026bed1eb'
     # the default's call raises on other lengths
@@ -866,3 +866,25 @@ def test_eip_8526_vectors():
             (L(selector=1, data=square), '3fd5b3d00199ccfb8dfbc4ab62cbf3e02dc57259676372adec3b43e2c007d1cce903d5ab95bb688c'),
     ):
         assert hash_tree_root(value).hex() == root
+
+
+def test_eip_6493_vectors():
+    h = Hasher.shake256_320
+    Root: Any = root_type(h)
+    Hash40: Any = Bytes40(hash=h)
+    Domain: Any = Bytes40(hash=h)
+
+    class SigningData(Container(hash=h)):
+        object_root: Root
+        domain: Domain
+
+    def compute_signing_hash(ssz_object: Any, domain: Any) -> Any:
+        signing_data = SigningData(object_root=hash_tree_root(ssz_object, hash=h), domain=domain)
+        return Hash40(h(b'\x81' + signing_data.encode_bytes()))
+
+    ssz_object = Root('0x' + '11' * 40)
+    for domain, signing_hash in (
+            ('0x22334455' + '66' * 36, '540f60754e9ca8011d7e9a23beeac1be9f038f0563ed6d397152f56b95d86584f226a633970078b8'),
+            ('0x22334455' + '00' * 36, '179e83318fdbda5c9b724f81414a1b9fc9ebeba9ac1730f59872fe2c36ae1f2e0e87a57bcd958fc7'),
+    ):
+        assert compute_signing_hash(ssz_object, Domain(domain)).hex() == signing_hash
