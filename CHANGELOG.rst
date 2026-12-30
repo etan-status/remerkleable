@@ -1,6 +1,20 @@
 Changelog
 ==========
 
+v0.1.34
+--------
+
+- Support EIP-8526 with SHAKE256/320: `Hasher.shake256_320`, `Bytes40` and `hash_tree_root`
+- Remove `Hasher.keccak256`; OpenSSL 3.2 is no longer required
+- Reject types that mix hash functions
+- Navigate all list types by index and by length
+- Add `Path.hashers()`
+- Fix embedding views whose type has another tree; integers of another width raise on construction as well
+- Fix `ByteList` reading less than its scope
+- Fix `type_tree_shape` keeping classes alive
+- Optimize construction of and access to containers and lists
+- Remove `get_target_history`, which always returned an empty list
+
 v0.1.33
 --------
 
